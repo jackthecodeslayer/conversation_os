@@ -56,6 +56,24 @@ for (const exp of EXPERIENCES) {
 
     if (fs.existsSync(srcDist)) {
       copyDirRecursive(srcDist, targetDist);
+
+      // Inject OpenGraph invite preview tags for WhatsApp / iMessage / Telegram
+      const indexHtmlPath = path.join(targetDist, 'index.html');
+      if (fs.existsSync(indexHtmlPath)) {
+        let html = fs.readFileSync(indexHtmlPath, 'utf8');
+        const ogTags = `
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="${exp.emoji} ${exp.name} • Conversation OS" />
+  <meta property="og:description" content="Tap to join my live ${exp.name} session right in chat — zero install required." />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="${exp.emoji} ${exp.name} • Conversation OS" />
+  <meta name="twitter:description" content="Tap to join my live ${exp.name} session right in chat — zero install required." />`;
+        if (!html.includes('property="og:title"') && html.includes('</head>')) {
+          html = html.replace('</head>', `${ogTags}\n</head>`);
+          fs.writeFileSync(indexHtmlPath, html, 'utf8');
+        }
+      }
+
       console.log(`   ✓ Copied into hub at /${exp.slug}/`);
       builtCount++;
     } else {
@@ -82,6 +100,9 @@ const hubHtml = `<!doctype html>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Conversation OS • Play Hub</title>
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="💬 Conversation OS • Play in Chat" />
+  <meta property="og:description" content="14 instant multiplayer games & collaborative tools — zero install required." />
   <style>
     :root {
       --bg: #F8FAFC;

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { 
     View, Text, StyleSheet, TouchableOpacity, Modal, ScrollView, 
-    SafeAreaView, Platform, StatusBar 
+    SafeAreaView, Platform, StatusBar, Share 
 } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
@@ -11,8 +11,8 @@ import * as Crypto from 'expo-crypto';
 import { WebView } from 'react-native-webview';
 import { THEME } from './src/theme';
 
-// Global Unified Hub base URL - defaults to Cloudflare Pages edge hub with Render fallback
-const CVOS_HUB_BASE_URL = process.env.EXPO_PUBLIC_CVOS_HUB_URL || 'https://cvos-hub.pages.dev';
+// Global Unified Hub base URL - defaults to live Render hub with optional edge override
+const CVOS_HUB_BASE_URL = process.env.EXPO_PUBLIC_CVOS_HUB_URL || 'https://cvos-backend.onrender.com/hub';
 
 // Stock First-Party Experiences available natively in the Play Dock
 const STOCK_EXPERIENCES = [
@@ -38,13 +38,15 @@ const STOCK_EXPERIENCES = [
 ];
 
 export default function App() {
-    const [activeWebView, setActiveWebView] = useState(null);
+    const [activeSession, setActiveSession] = useState(null);
+    const [showKeyboardInfo, setShowKeyboardInfo] = useState(false);
     const [currentUser, setCurrentUser] = useState(null);
     
     // Live active sessions tracking
-    const [activeSessions] = useState([
+    const [activeSessions, setActiveSessions] = useState([
         {
             id: 'session-101',
+            roomId: 'demo-room-uno-101',
             gameName: 'Uno Live',
             emoji: '🃏',
             opponentName: 'Sarah K.',
@@ -110,12 +112,54 @@ export default function App() {
         setupPushAndUser();
     }, []);
 
-    const launchExperience = (target) => {
-        const userId = currentUser?.id || 'demo-user';
-        const url = target.startsWith('http') 
-            ? target 
+    const buildShareUrl = (target, roomId) => {
+        const baseUrl = target.startsWith('http')
+            ? target
             : `${CVOS_HUB_BASE_URL}/${target}/`;
-        setActiveWebView(`${url}?roomId=demo-room&userId=${userId}`);
+        return `${baseUrl}?roomId=${encodeURIComponent(roomId)}`;
+    };
+
+    const shareExperienceInvite = async (name, emoji, target, roomId) => {
+        const inviteUrl = buildShareUrl(target, roomId);
+        try {
+            await Share.share({
+                title: `${emoji} ${name} • Conversation OS`,
+                message: `Join me in ${emoji} ${name}! Tap to play right in chat (no install needed): ${inviteUrl}`,
+                url: inviteUrl,
+            });
+        } catch (_err) {
+            // User dismissed share sheet
+        }
+    };
+
+    const launchExperience = (appOrSession) => {
+        const userId = currentUser?.id || 'demo-user';
+        const target = appOrSession.slug || appOrSession.target || appOrSession.url;
+        const name = appOrSession.name || appOrSession.gameName || 'CVOS Session';
+        const emoji = appOrSession.emoji || '🎮';
+
+        const roomId = appOrSession.roomId || `cvos-${target}-${Math.random().toString(36).slice(2, 8)}`;
+        const baseUrl = target.startsWith('http') ? target : `${CVOS_HUB_BASE_URL}/${target}/`;
+        const fullUrl = `${baseUrl}?roomId=${encodeURIComponent(roomId)}&userId=${encodeURIComponent(userId)}`;
+
+        if (!appOrSession.roomId) {
+            setActiveSessions(prev => [
+                {
+                    id: `session-${Date.now()}`,
+                    roomId,
+                    gameName: name,
+                    emoji,
+                    opponentName: 'Invite via Share',
+                    status: 'WAITING',
+                    isMyTurn: true,
+                    lastPlayed: 'Just now',
+                    target,
+                },
+                ...prev.filter(s => s.roomId !== roomId).slice(0, 4),
+            ]);
+        }
+
+        setActiveSession({ name, emoji, target, roomId, url: fullUrl });
     };
 
     // Tactile Bubble Component for the Keyboard Play Dock
@@ -123,7 +167,7 @@ export default function App() {
         <TouchableOpacity 
             style={styles.bubble} 
             activeOpacity={0.78}
-            onPress={() => launchExperience(app.slug || app.url)}
+            onPress={() => launchExperience(app)}
         >
             <View style={styles.bubbleIconWrap}>
                 <Text style={styles.bubbleEmoji}>{app.emoji}</Text>
@@ -170,7 +214,7 @@ export default function App() {
                             key={session.id} 
                             style={styles.activeSessionCard}
                             activeOpacity={0.85}
-                            onPress={() => launchExperience(session.target || session.url)}
+                            onPress={() => launchExperience(session)}
                         >
                             <View style={styles.sessionIconBox}>
                                 <Text style={styles.sessionEmoji}>{session.emoji}</Text>
@@ -186,6 +230,13 @@ export default function App() {
                                 </View>
                                 <Text style={styles.sessionOpponent}>vs. {session.opponentName} • {session.lastPlayed}</Text>
                             </View>
+                            <TouchableOpacity
+                                style={styles.sessionShareBtn}
+                                activeOpacity={0.75}
+                                onPress={() => shareExperienceInvite(session.gameName, session.emoji, session.target, session.roomId || 'demo-room-uno-101')}
+                            >
+                                <Text style={styles.sessionShareBtnText}>Send</Text>
+                            </TouchableOpacity>
                             <View style={styles.resumeButton}>
                                 <Text style={styles.resumeButtonText}>Play</Text>
                             </View>
@@ -224,38 +275,77 @@ export default function App() {
                     {STOCK_EXPERIENCES.map(app => <AppBubble key={app.id} app={app} />)}
                 </ScrollView>
 
-                {/* Quick Share / Invite Banner */}
+                {/* Quick Share / Optional Keyboard Banner */}
                 <View style={styles.inviteCardSection}>
-                    <View style={styles.inviteCard}>
+                    <TouchableOpacity
+                        style={styles.inviteCard}
+                        activeOpacity={0.8}
+                        onPress={() => setShowKeyboardInfo(true)}
+                    >
                         <View style={styles.inviteIconBox}>
                             <Text style={styles.inviteEmoji}>💬</Text>
                         </View>
                         <View style={styles.inviteTextWrap}>
-                            <Text style={styles.inviteCardTitle}>Play Anywhere in Chat</Text>
-                            <Text style={styles.inviteCardSub}>Friends don't need the app to play with you. Links open instantly.</Text>
+                            <Text style={styles.inviteCardTitle}>Share to Any Chat • Keyboard Optional</Text>
+                            <Text style={styles.inviteCardSub}>Tap any game to play & share to WhatsApp, iMessage, or Telegram. Tap here for optional keyboard info.</Text>
                         </View>
-                    </View>
+                    </TouchableOpacity>
                 </View>
             </View>
 
+            {/* Optional Keyboard Info Modal */}
+            <Modal visible={showKeyboardInfo} transparent animationType="fade">
+                <View style={styles.infoOverlay}>
+                    <View style={styles.infoCard}>
+                        <Text style={styles.infoTitle}>⌨️ Optional Play Dock Keyboard</Text>
+                        <Text style={styles.infoBody}>
+                            You do not need to install or enable a custom keyboard to use Conversation OS. You can launch any experience right here and send it to WhatsApp, iMessage, Telegram, or Instagram via the Share button.
+                        </Text>
+                        <Text style={styles.infoBody}>
+                            If you ever choose to enable the optional CVOS Keyboard in your device settings, your normal keyboard—along with all your stickers, GIFs, and autocorrect—stays completely untouched. Just tap the 🌐 icon to switch back anytime.
+                        </Text>
+                        <TouchableOpacity
+                            style={styles.infoCloseBtn}
+                            onPress={() => setShowKeyboardInfo(false)}
+                            activeOpacity={0.8}
+                        >
+                            <Text style={styles.infoCloseBtnText}>Got it</Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            </Modal>
+
             {/* Full-Screen Web View Modal for Active Games */}
-            <Modal visible={!!activeWebView} animationType="slide">
+            <Modal visible={!!activeSession} animationType="slide">
                 <SafeAreaView style={styles.modalFullContainer}>
                     <View style={styles.webviewHeader}>
                         <View style={styles.webviewTitleWrap}>
-                            <Text style={styles.webviewTitle}>CVOS Session</Text>
+                            <Text style={styles.webviewTitle} numberOfLines={1}>
+                                {activeSession ? `${activeSession.emoji} ${activeSession.name}` : 'CVOS Session'}
+                            </Text>
                         </View>
-                        <TouchableOpacity 
-                            style={styles.doneBtnWrap}
-                            onPress={() => setActiveWebView(null)}
-                            activeOpacity={0.75}
-                        >
-                            <Text style={styles.doneBtnText}>Close</Text>
-                        </TouchableOpacity>
+                        <View style={styles.webviewActions}>
+                            {activeSession && (
+                                <TouchableOpacity 
+                                    style={styles.inviteBtnWrap}
+                                    onPress={() => shareExperienceInvite(activeSession.name, activeSession.emoji, activeSession.target, activeSession.roomId)}
+                                    activeOpacity={0.75}
+                                >
+                                    <Text style={styles.inviteBtnText}>Send to Chat</Text>
+                                </TouchableOpacity>
+                            )}
+                            <TouchableOpacity 
+                                style={styles.doneBtnWrap}
+                                onPress={() => setActiveSession(null)}
+                                activeOpacity={0.75}
+                            >
+                                <Text style={styles.doneBtnText}>Close</Text>
+                            </TouchableOpacity>
+                        </View>
                     </View>
-                    {activeWebView && (
+                    {activeSession && (
                         <WebView 
-                            source={{ uri: activeWebView }} 
+                            source={{ uri: activeSession.url }} 
                             style={{ flex: 1 }} 
                             allowsInlineMediaPlayback
                         />
@@ -430,6 +520,20 @@ const styles = StyleSheet.create({
         fontSize: 12,
         color: THEME.colors.textSecondary,
         marginTop: 3,
+    },
+    sessionShareBtn: {
+        backgroundColor: '#EFF6FF',
+        paddingHorizontal: 10,
+        paddingVertical: 7,
+        borderRadius: THEME.radii.pill,
+        marginRight: 6,
+        borderWidth: 1,
+        borderColor: '#BFDBFE',
+    },
+    sessionShareBtnText: {
+        color: THEME.colors.brandPrimary,
+        fontSize: 12,
+        fontWeight: '700',
     },
     resumeButton: {
         backgroundColor: THEME.colors.brandPrimary,
@@ -650,6 +754,22 @@ const styles = StyleSheet.create({
         fontWeight: '700',
         color: '#F8FAFC',
     },
+    webviewActions: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+    },
+    inviteBtnWrap: {
+        paddingHorizontal: 12,
+        paddingVertical: 5,
+        backgroundColor: THEME.colors.brandPrimary,
+        borderRadius: THEME.radii.pill,
+    },
+    inviteBtnText: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: '#FFFFFF',
+    },
     doneBtnWrap: {
         paddingHorizontal: 12,
         paddingVertical: 5,
@@ -660,5 +780,45 @@ const styles = StyleSheet.create({
         fontSize: 13, 
         fontWeight: '700', 
         color: '#FFFFFF' 
+    },
+    infoOverlay: {
+        flex: 1,
+        backgroundColor: 'rgba(15, 23, 42, 0.55)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: 24,
+    },
+    infoCard: {
+        backgroundColor: '#FFFFFF',
+        borderRadius: 24,
+        padding: 22,
+        width: '100%',
+        maxWidth: 380,
+        borderWidth: 1,
+        borderColor: THEME.colors.borderSubtle,
+    },
+    infoTitle: {
+        fontSize: 17,
+        fontWeight: '800',
+        color: THEME.colors.textPrimary,
+        marginBottom: 10,
+    },
+    infoBody: {
+        fontSize: 13,
+        lineHeight: 19,
+        color: THEME.colors.textSecondary,
+        marginBottom: 10,
+    },
+    infoCloseBtn: {
+        marginTop: 6,
+        backgroundColor: THEME.colors.brandPrimary,
+        borderRadius: 14,
+        paddingVertical: 11,
+        alignItems: 'center',
+    },
+    infoCloseBtnText: {
+        color: '#FFFFFF',
+        fontSize: 14,
+        fontWeight: '700',
     },
 });
