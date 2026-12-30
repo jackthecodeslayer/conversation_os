@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { 
     View, Text, StyleSheet, TouchableOpacity, Modal, ScrollView, 
-    SafeAreaView, Platform, StatusBar, Share 
+    SafeAreaView, Platform, StatusBar, Share, TextInput 
 } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
@@ -12,7 +12,8 @@ import { WebView } from 'react-native-webview';
 import { THEME } from './src/theme';
 
 // Global Unified Hub base URL - defaults to live Render hub with optional edge override
-const CVOS_HUB_BASE_URL = process.env.EXPO_PUBLIC_CVOS_HUB_URL || 'https://cvos-backend.onrender.com/hub';
+const CVOS_BACKEND_URL = 'https://cvos-backend.onrender.com';
+const CVOS_HUB_BASE_URL = process.env.EXPO_PUBLIC_CVOS_HUB_URL || `${CVOS_BACKEND_URL}/hub`;
 
 // Stock First-Party Experiences available natively in the Play Dock
 const STOCK_EXPERIENCES = [
@@ -40,25 +41,40 @@ const STOCK_EXPERIENCES = [
 export default function App() {
     const [activeSession, setActiveSession] = useState(null);
     const [showKeyboardInfo, setShowKeyboardInfo] = useState(false);
+    const [showNameModal, setShowNameModal] = useState(false);
+    const [displayName, setDisplayName] = useState('');
+    const [nameDraft, setNameDraft] = useState('');
     const [currentUser, setCurrentUser] = useState(null);
     
     // Live active sessions tracking
-    const [activeSessions, setActiveSessions] = useState([
-        {
-            id: 'session-101',
-            roomId: 'demo-room-uno-101',
-            gameName: 'Uno Live',
-            emoji: '🃏',
-            opponentName: 'Sarah K.',
-            status: 'YOUR TURN',
-            isMyTurn: true,
-            lastPlayed: '2m ago',
-            target: 'uno'
+    const [activeSessions, setActiveSessions] = useState([]);
+
+    const fetchActiveSessions = async (uid) => {
+        const targetUid = uid || currentUser?.id;
+        if (!targetUid) return;
+        try {
+            const res = await fetch(`${CVOS_BACKEND_URL}/api/sessions/active?userId=${encodeURIComponent(targetUid)}`);
+            const data = await res.json();
+            if (Array.isArray(data.sessions)) {
+                setActiveSessions(prev => {
+                    const serverIds = new Set(data.sessions.map(s => s.roomId));
+                    const localOnly = prev.filter(p => !serverIds.has(p.roomId));
+                    return [...data.sessions, ...localOnly].slice(0, 15);
+                });
+            }
+        } catch (_e) {
+            // Silent offline fallback
         }
-    ]);
+    };
 
     useEffect(() => {
         async function setupPushAndUser() {
+            const savedName = await SecureStore.getItemAsync('cvos_display_name');
+            if (savedName) {
+                setDisplayName(savedName);
+                setNameDraft(savedName);
+            }
+
             let deviceId = await SecureStore.getItemAsync('cvos_device_id');
             if (!deviceId) {
                 deviceId = Crypto.randomUUID();
@@ -78,6 +94,25 @@ export default function App() {
             } catch (_err) {
                 userObj = { id: 'user-' + Math.floor(Math.random()*1000) };
                 setCurrentUser(userObj);
+            }
+
+            if (!savedName) {
+                if (userObj?.display_name && !userObj.display_name.startsWith('Player_')) {
+                    setDisplayName(userObj.display_name);
+                    setNameDraft(userObj.display_name);
+                } else {
+                    setShowNameModal(true);
+                }
+            } else if (userObj?.id && userObj.display_name !== savedName) {
+                fetch(`${CVOS_BACKEND_URL}/api/auth/profile`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ userId: userObj.id, displayName: savedName })
+                }).catch(() => {});
+            }
+
+            if (userObj?.id) {
+                fetchActiveSessions(userObj.id);
             }
 
             // Register for Push Notifications
@@ -112,6 +147,29 @@ export default function App() {
         setupPushAndUser();
     }, []);
 
+    useEffect(() => {
+        if (!currentUser?.id) return;
+        const timer = setInterval(() => {
+            fetchActiveSessions(currentUser.id);
+        }, 12000);
+        return () => clearInterval(timer);
+    }, [currentUser?.id]);
+
+    const saveDisplayName = async () => {
+        const cleaned = nameDraft.trim().slice(0, 24);
+        if (!cleaned) return;
+        setDisplayName(cleaned);
+        setShowNameModal(false);
+        await SecureStore.setItemAsync('cvos_display_name', cleaned);
+        if (currentUser?.id) {
+            fetch(`${CVOS_BACKEND_URL}/api/auth/profile`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ userId: currentUser.id, displayName: cleaned })
+            }).catch(() => {});
+        }
+    };
+
     const buildShareUrl = (target, roomId) => {
         const baseUrl = target.startsWith('http')
             ? target
@@ -137,28 +195,35 @@ export default function App() {
 
     const launchExperience = (appOrSession) => {
         const userId = currentUser?.id || 'demo-user';
+        const myName = displayName || currentUser?.display_name || 'Player';
         const target = appOrSession.slug || appOrSession.target || appOrSession.url;
         const name = appOrSession.name || appOrSession.gameName || 'CVOS Session';
         const emoji = appOrSession.emoji || '🎮';
 
         const roomId = appOrSession.roomId || `cvos-${target}-${Math.random().toString(36).slice(2, 8)}`;
         const baseUrl = target.startsWith('http') ? target : `${CVOS_HUB_BASE_URL}/${target}/`;
-        const fullUrl = `${baseUrl}?roomId=${encodeURIComponent(roomId)}&userId=${encodeURIComponent(userId)}&inApp=1`;
+        const fullUrl = `${baseUrl}?roomId=${encodeURIComponent(roomId)}&userId=${encodeURIComponent(userId)}&displayName=${encodeURIComponent(myName)}&inApp=1`;
+
+        fetch(`${CVOS_BACKEND_URL}/api/sessions/join`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ roomId, slug: target, gameName: name, emoji, userId, displayName: myName })
+        }).catch(() => {});
 
         if (!appOrSession.roomId) {
             setActiveSessions(prev => [
                 {
-                    id: `session-${Date.now()}`,
+                    id: roomId,
                     roomId,
                     gameName: name,
                     emoji,
-                    opponentName: 'Invite via Share',
+                    opponentName: 'Waiting for friend',
                     status: 'WAITING',
                     isMyTurn: true,
                     lastPlayed: 'Just now',
                     target,
                 },
-                ...prev.filter(s => s.roomId !== roomId).slice(0, 4),
+                ...prev.filter(s => s.roomId !== roomId).slice(0, 14),
             ]);
         }
 
@@ -198,10 +263,17 @@ export default function App() {
                         <Text style={styles.brandSubtitle}>Play in chat • Zero-install multiplayer</Text>
                     </View>
                 </View>
-                <View style={styles.statusPill}>
+                <TouchableOpacity
+                    style={styles.statusPill}
+                    activeOpacity={0.75}
+                    onPress={() => {
+                        setNameDraft(displayName);
+                        setShowNameModal(true);
+                    }}
+                >
                     <View style={styles.statusLiveDot} />
-                    <Text style={styles.statusPillText}>Ready</Text>
-                </View>
+                    <Text style={styles.statusPillText}>{displayName || 'Set Name'}</Text>
+                </TouchableOpacity>
             </View>
 
             {/* Top Viewport: In-Chat Live Activity Hub */}
@@ -296,6 +368,35 @@ export default function App() {
                 </View>
             </View>
 
+            {/* 1-Time Display Name Modal */}
+            <Modal visible={showNameModal} transparent animationType="fade">
+                <View style={styles.infoOverlay}>
+                    <View style={styles.infoCard}>
+                        <Text style={styles.infoTitle}>👋 What name should friends see?</Text>
+                        <Text style={styles.infoBody}>
+                            Your name shows up on your friends' Active Sessions list and turn alerts so they always know who they are playing with.
+                        </Text>
+                        <TextInput
+                            style={styles.nameInput}
+                            value={nameDraft}
+                            onChangeText={setNameDraft}
+                            placeholder="e.g. Alex"
+                            maxLength={24}
+                            autoFocus
+                            returnKeyType="done"
+                            onSubmitEditing={saveDisplayName}
+                        />
+                        <TouchableOpacity
+                            style={styles.infoCloseBtn}
+                            onPress={saveDisplayName}
+                            activeOpacity={0.8}
+                        >
+                            <Text style={styles.infoCloseBtnText}>Save Name</Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            </Modal>
+
             {/* Optional Keyboard Info Modal */}
             <Modal visible={showKeyboardInfo} transparent animationType="fade">
                 <View style={styles.infoOverlay}>
@@ -331,15 +432,18 @@ export default function App() {
                             {activeSession && (
                                 <TouchableOpacity 
                                     style={styles.inviteBtnWrap}
-                                    onPress={() => shareExperienceInvite(activeSession.name, activeSession.emoji, activeSession.target, activeSession.roomId, true)}
+                                    onPress={() => shareExperienceInvite(activeSession.name, activeSession.emoji, activeSession.target, activeSession.roomId, false)}
                                     activeOpacity={0.75}
                                 >
-                                    <Text style={styles.inviteBtnText}>Send Turn</Text>
+                                    <Text style={styles.inviteBtnText}>Invite</Text>
                                 </TouchableOpacity>
                             )}
                             <TouchableOpacity 
                                 style={styles.doneBtnWrap}
-                                onPress={() => setActiveSession(null)}
+                                onPress={() => {
+                                    setActiveSession(null);
+                                    fetchActiveSessions();
+                                }}
                                 activeOpacity={0.75}
                             >
                                 <Text style={styles.doneBtnText}>Close</Text>
@@ -824,5 +928,16 @@ const styles = StyleSheet.create({
         color: '#FFFFFF',
         fontSize: 14,
         fontWeight: '700',
+    },
+    nameInput: {
+        borderWidth: 1.5,
+        borderColor: THEME.colors.borderProminent,
+        borderRadius: 14,
+        paddingHorizontal: 14,
+        paddingVertical: 11,
+        fontSize: 15,
+        color: THEME.colors.textPrimary,
+        backgroundColor: '#F8FAFC',
+        marginBottom: 10,
     },
 });
