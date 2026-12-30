@@ -15,6 +15,13 @@ import { THEME } from './src/theme';
 const CVOS_BACKEND_URL = 'https://cvos-backend.onrender.com';
 const CVOS_HUB_BASE_URL = process.env.EXPO_PUBLIC_CVOS_HUB_URL || `${CVOS_BACKEND_URL}/hub`;
 
+const AVAILABILITY_OPTIONS = [
+    'Down for a 5-min game',
+    'Looking for 1 more',
+    'Just chilling',
+    'Busy',
+];
+
 const STOCK_EXPERIENCES = [
     // Flagship Card & Board Games
     { id: '1', name: 'Chess Masters', emoji: '♟️', category: 'Classic Board', group: 'board', slug: 'chess', isHot: true },
@@ -42,14 +49,21 @@ export default function App() {
     const [activeSession, setActiveSession] = useState(null);
     const [currentUser, setCurrentUser] = useState(null);
 
-    // Profile Name
+    // Profile Name & Availability Status
     const [displayName, setDisplayName] = useState('');
     const [nameDraft, setNameDraft] = useState('');
     const [showNameModal, setShowNameModal] = useState(false);
+    const [availability, setAvailability] = useState(AVAILABILITY_OPTIONS[0]);
 
     // Live Sessions & Saved Squads
     const [activeSessions, setActiveSessions] = useState([]);
     const [savedSquads, setSavedSquads] = useState([]);
+
+    // Lobby Text Chat & Activity Switcher (inside active session)
+    const [showLobbyChat, setShowLobbyChat] = useState(false);
+    const [showSwitchModal, setShowSwitchModal] = useState(false);
+    const [lobbyMessages, setLobbyMessages] = useState([]);
+    const [chatDraft, setChatDraft] = useState('');
 
     // Lobby Creator Modal
     const [lobbyDraftExp, setLobbyDraftExp] = useState(null);
@@ -194,6 +208,87 @@ export default function App() {
         return () => clearInterval(timer);
     }, [currentUser?.id]);
 
+    const fetchLobbyMessages = async (roomId) => {
+        if (!roomId) return;
+        try {
+            const res = await fetch(`${CVOS_BACKEND_URL}/api/sessions/${encodeURIComponent(roomId)}/messages`);
+            const data = await res.json();
+            if (Array.isArray(data.messages)) {
+                setLobbyMessages(data.messages);
+            }
+        } catch (_e) {}
+    };
+
+    useEffect(() => {
+        if (!activeSession?.roomId || !showLobbyChat) return;
+        fetchLobbyMessages(activeSession.roomId);
+        const timer = setInterval(() => {
+            fetchLobbyMessages(activeSession.roomId);
+        }, 3000);
+        return () => clearInterval(timer);
+    }, [activeSession?.roomId, showLobbyChat]);
+
+    const sendLobbyMessage = async (textOverride = null) => {
+        const text = (textOverride !== null ? textOverride : chatDraft).trim();
+        if (!text || !activeSession?.roomId) return;
+        if (textOverride === null) setChatDraft('');
+        const userId = currentUser?.id || 'demo-user';
+        const myName = displayName || currentUser?.display_name || 'Player';
+        try {
+            const res = await fetch(`${CVOS_BACKEND_URL}/api/sessions/${encodeURIComponent(activeSession.roomId)}/messages`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ userId, displayName: myName, text })
+            });
+            const data = await res.json();
+            if (data.message) {
+                setLobbyMessages(prev => [...prev, data.message]);
+            }
+        } catch (_e) {}
+    };
+
+    const switchLobbyActivity = async (exp) => {
+        if (!activeSession?.roomId) return;
+        const userId = currentUser?.id || 'demo-user';
+        const myName = displayName || currentUser?.display_name || 'Player';
+        const baseUrl = `${CVOS_HUB_BASE_URL}/${exp.slug}/`;
+        const newUrl = `${baseUrl}?roomId=${encodeURIComponent(activeSession.roomId)}&userId=${encodeURIComponent(userId)}&displayName=${encodeURIComponent(myName)}&inApp=1`;
+
+        setShowSwitchModal(false);
+        setActiveSession(prev => ({
+            ...prev,
+            name: exp.name,
+            emoji: exp.emoji,
+            target: exp.slug,
+            url: newUrl,
+        }));
+
+        fetch(`${CVOS_BACKEND_URL}/api/sessions/${encodeURIComponent(activeSession.roomId)}/switch`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                slug: exp.slug,
+                gameName: exp.name,
+                emoji: exp.emoji,
+                userId,
+                displayName: myName,
+            })
+        }).catch(() => {});
+    };
+
+    const cycleAvailability = () => {
+        const idx = AVAILABILITY_OPTIONS.indexOf(availability);
+        const next = AVAILABILITY_OPTIONS[(idx + 1) % AVAILABILITY_OPTIONS.length];
+        setAvailability(next);
+        if (currentUser?.id) {
+            fetch(`${CVOS_BACKEND_URL}/api/auth/status`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ userId: currentUser.id, status: next })
+            }).catch(() => {});
+        }
+    };
+
     const saveDisplayName = async () => {
         const cleaned = nameDraft.trim().slice(0, 24);
         if (!cleaned) return;
@@ -300,16 +395,23 @@ export default function App() {
             ...prev.filter(s => s.roomId !== roomId).slice(0, 19),
         ]);
 
-        // Save Squad if named or multi-contact
+        // Save Persistent Squad Room if named or multi-contact
         if (trimmedLobbyName || invitedNames.length > 1) {
+            const squadName = trimmedLobbyName || invitedNames.slice(0, 2).join(' & ');
             const squadObj = {
-                id: `squad-${Date.now()}`,
-                name: trimmedLobbyName || invitedNames.slice(0, 2).join(' & '),
+                id: `squad-${squadName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+                name: squadName,
+                roomId,
                 members: invitedNames,
                 lastSlug: exp.slug,
+                streakDays: 1,
             };
             setSavedSquads(prev => {
-                const updated = [squadObj, ...prev.filter(s => s.name !== squadObj.name)].slice(0, 6);
+                const existing = prev.find(s => s.name === squadObj.name);
+                const merged = existing
+                    ? { ...squadObj, roomId: existing.roomId || roomId, streakDays: (existing.streakDays || 1) }
+                    : squadObj;
+                const updated = [merged, ...prev.filter(s => s.name !== squadObj.name)].slice(0, 6);
                 SecureStore.setItemAsync('cvos_saved_squads', JSON.stringify(updated)).catch(() => {});
                 return updated;
             });
@@ -431,10 +533,19 @@ export default function App() {
                             </TouchableOpacity>
                         </View>
 
+                        {/* Availability Status Bar */}
+                        <TouchableOpacity style={styles.availabilityBar} activeOpacity={0.8} onPress={cycleAvailability}>
+                            <View style={styles.availabilityLeft}>
+                                <View style={[styles.availDot, availability === 'Busy' && styles.availDotBusy]} />
+                                <Text style={styles.availabilityText}>{availability}</Text>
+                            </View>
+                            <Text style={styles.availabilityTap}>Tap to switch</Text>
+                        </TouchableOpacity>
+
                         {/* Saved Squads */}
                         {savedSquads.length > 0 && (
                             <View style={styles.sectionBlock}>
-                                <Text style={styles.sectionHeading}>YOUR SQUADS</Text>
+                                <Text style={styles.sectionHeading}>PERSISTENT SQUAD ROOMS</Text>
                                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.squadScroll}>
                                     {savedSquads.map(squad => (
                                         <TouchableOpacity
@@ -443,14 +554,27 @@ export default function App() {
                                             activeOpacity={0.8}
                                             onPress={() => {
                                                 const exp = STOCK_EXPERIENCES.find(e => e.slug === squad.lastSlug) || STOCK_EXPERIENCES[0];
-                                                setLobbyDraftExp(exp);
-                                                setLobbyMode('group');
-                                                setLobbyNameInput(squad.name);
-                                                setSelectedContacts(squad.members.map((m, idx) => ({ id: `sq-${idx}`, name: m })));
+                                                if (squad.roomId) {
+                                                    resumeSession({
+                                                        roomId: squad.roomId,
+                                                        target: exp.slug,
+                                                        gameName: exp.name,
+                                                        emoji: exp.emoji,
+                                                        lobbyName: squad.name,
+                                                    });
+                                                } else {
+                                                    setLobbyDraftExp(exp);
+                                                    setLobbyMode('group');
+                                                    setLobbyNameInput(squad.name);
+                                                    setSelectedContacts(squad.members.map((m, idx) => ({ id: `sq-${idx}`, name: m })));
+                                                }
                                             }}
                                         >
-                                            <Text style={styles.squadChipTitle}>👥 {squad.name}</Text>
-                                            <Text style={styles.squadChipSub}>{squad.members.length || 2} members</Text>
+                                            <View style={styles.squadTopRow}>
+                                                <Text style={styles.squadChipTitle}>👥 {squad.name}</Text>
+                                                <Text style={styles.streakBadge}>🔥 {squad.streakDays || 1}d</Text>
+                                            </View>
+                                            <Text style={styles.squadChipSub}>{squad.members.length || 2} members • Tap to drop in</Text>
                                         </TouchableOpacity>
                                     ))}
                                 </ScrollView>
@@ -755,18 +879,36 @@ export default function App() {
                         </View>
                         <View style={styles.webviewActions}>
                             {activeSession && (
-                                <TouchableOpacity
-                                    style={styles.inviteBtnWrap}
-                                    onPress={() => shareInvite(activeSession.name, activeSession.emoji, activeSession.target, activeSession.roomId, activeSession.lobbyName, false)}
-                                    activeOpacity={0.75}
-                                >
-                                    <Text style={styles.inviteBtnText}>Invite</Text>
-                                </TouchableOpacity>
+                                <>
+                                    <TouchableOpacity
+                                        style={styles.chatBtnWrap}
+                                        onPress={() => setShowLobbyChat(true)}
+                                        activeOpacity={0.75}
+                                    >
+                                        <Text style={styles.chatBtnText}>💬 Chat</Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={styles.switchBtnWrap}
+                                        onPress={() => setShowSwitchModal(true)}
+                                        activeOpacity={0.75}
+                                    >
+                                        <Text style={styles.switchBtnText}>Switch</Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={styles.inviteBtnWrap}
+                                        onPress={() => shareInvite(activeSession.name, activeSession.emoji, activeSession.target, activeSession.roomId, activeSession.lobbyName, false)}
+                                        activeOpacity={0.75}
+                                    >
+                                        <Text style={styles.inviteBtnText}>Invite</Text>
+                                    </TouchableOpacity>
+                                </>
                             )}
                             <TouchableOpacity
                                 style={styles.doneBtnWrap}
                                 onPress={() => {
                                     setActiveSession(null);
+                                    setShowLobbyChat(false);
+                                    setShowSwitchModal(false);
                                     fetchActiveSessions();
                                 }}
                                 activeOpacity={0.75}
@@ -783,6 +925,80 @@ export default function App() {
                             injectedJavaScriptBeforeContentLoaded="window.CVOS_IN_APP = true;"
                         />
                     )}
+
+                    {/* Switch Activity Drawer (stay in same lobby room) */}
+                    <Modal visible={showSwitchModal} transparent animationType="slide">
+                        <View style={styles.sheetOverlay}>
+                            <View style={styles.sheetCard}>
+                                <View style={styles.sheetHeader}>
+                                    <Text style={styles.sheetTitle}>Switch Activity (Same Lobby)</Text>
+                                    <TouchableOpacity onPress={() => setShowSwitchModal(false)}>
+                                        <Text style={styles.sheetClose}>✕</Text>
+                                    </TouchableOpacity>
+                                </View>
+                                <ScrollView style={{ maxHeight: 340 }}>
+                                    <View style={styles.bentoGrid}>
+                                        {STOCK_EXPERIENCES.map(exp => (
+                                            <TouchableOpacity
+                                                key={exp.id}
+                                                style={styles.switchGridItem}
+                                                onPress={() => switchLobbyActivity(exp)}
+                                            >
+                                                <Text style={styles.switchEmoji}>{exp.emoji}</Text>
+                                                <Text style={styles.switchName} numberOfLines={1}>{exp.name}</Text>
+                                            </TouchableOpacity>
+                                        ))}
+                                    </View>
+                                </ScrollView>
+                            </View>
+                        </View>
+                    </Modal>
+
+                    {/* Lobby Text Chat Drawer */}
+                    <Modal visible={showLobbyChat} transparent animationType="slide">
+                        <View style={styles.sheetOverlay}>
+                            <View style={styles.chatSheetCard}>
+                                <View style={styles.sheetHeader}>
+                                    <Text style={styles.sheetTitle}>💬 Lobby Chat</Text>
+                                    <TouchableOpacity onPress={() => setShowLobbyChat(false)}>
+                                        <Text style={styles.sheetClose}>✕</Text>
+                                    </TouchableOpacity>
+                                </View>
+                                <ScrollView style={styles.chatScroll} contentContainerStyle={{ paddingBottom: 10 }}>
+                                    {lobbyMessages.length === 0 ? (
+                                        <Text style={styles.chatEmpty}>No messages yet — say hi or drop a quick reaction!</Text>
+                                    ) : (
+                                        lobbyMessages.map(m => (
+                                            <View key={m.id} style={[styles.chatMsgRow, m.isSystem && styles.chatMsgSystem]}>
+                                                {!m.isSystem && <Text style={styles.chatMsgSender}>{m.displayName}</Text>}
+                                                <Text style={[styles.chatMsgText, m.isSystem && styles.chatMsgSystemText]}>{m.text}</Text>
+                                            </View>
+                                        ))
+                                    )}
+                                </ScrollView>
+                                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.quickReactRow}>
+                                    {['🔥', '😂', 'GG!', 'Rematch?', 'Wait for me!'].map(q => (
+                                        <TouchableOpacity key={q} style={styles.quickReactChip} onPress={() => sendLobbyMessage(q)}>
+                                            <Text style={styles.quickReactText}>{q}</Text>
+                                        </TouchableOpacity>
+                                    ))}
+                                </ScrollView>
+                                <View style={styles.chatInputRow}>
+                                    <TextInput
+                                        style={styles.chatInput}
+                                        value={chatDraft}
+                                        onChangeText={setChatDraft}
+                                        placeholder="Message the lobby..."
+                                        returnKeyType="send"
+                                        onSubmitEditing={() => sendLobbyMessage(null)}
+                                    />
+                                    <TouchableOpacity style={styles.chatSendBtn} onPress={() => sendLobbyMessage(null)}>
+                                        <Text style={styles.chatSendBtnText}>Send</Text>
+                                    </TouchableOpacity>
+                                </View>
+                            </View>
+                        </View>
+                    </Modal>
                 </SafeAreaView>
             </Modal>
         </SafeAreaView>
@@ -1056,4 +1272,62 @@ const styles = StyleSheet.create({
         backgroundColor: 'rgba(255,255,255,0.12)', borderRadius: THEME.radii.pill,
     },
     doneBtnText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
+    availabilityBar: {
+        backgroundColor: '#FFFFFF', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10,
+        flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+        borderWidth: 1, borderColor: THEME.colors.borderSubtle, marginBottom: 16,
+    },
+    availabilityLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    availDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: THEME.colors.success },
+    availDotBusy: { backgroundColor: '#F59E0B' },
+    availabilityText: { fontSize: 13, fontWeight: '700', color: THEME.colors.textPrimary },
+    availabilityTap: { fontSize: 11, fontWeight: '600', color: THEME.colors.brandPrimary },
+    squadTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+    streakBadge: { fontSize: 11, fontWeight: '800', color: '#EA580C', backgroundColor: '#FFF7ED', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999 },
+    chatBtnWrap: {
+        paddingHorizontal: 10, paddingVertical: 5,
+        backgroundColor: 'rgba(255,255,255,0.14)', borderRadius: THEME.radii.pill,
+    },
+    chatBtnText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
+    switchBtnWrap: {
+        paddingHorizontal: 10, paddingVertical: 5,
+        backgroundColor: 'rgba(255,255,255,0.14)', borderRadius: THEME.radii.pill,
+    },
+    switchBtnText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
+    switchGridItem: {
+        width: '48%', backgroundColor: '#F8FAFC', borderRadius: 14, padding: 12,
+        flexDirection: 'row', alignItems: 'center', gap: 8,
+        borderWidth: 1, borderColor: THEME.colors.borderSubtle,
+    },
+    switchEmoji: { fontSize: 18 },
+    switchName: { fontSize: 13, fontWeight: '700', color: THEME.colors.textPrimary, flex: 1 },
+    chatSheetCard: {
+        backgroundColor: '#FFFFFF', borderTopLeftRadius: 26, borderTopRightRadius: 26,
+        padding: 18, paddingBottom: Platform.OS === 'ios' ? 30 : 18, maxHeight: '75%',
+    },
+    chatScroll: { maxHeight: 260, marginBottom: 10 },
+    chatEmpty: { textAlign: 'center', color: THEME.colors.textSecondary, fontSize: 13, paddingVertical: 28 },
+    chatMsgRow: {
+        backgroundColor: '#F1F5F9', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8,
+        marginBottom: 8, alignSelf: 'flex-start', maxWidth: '88%',
+    },
+    chatMsgSystem: { alignSelf: 'center', backgroundColor: '#EFF6FF' },
+    chatMsgSender: { fontSize: 11, fontWeight: '800', color: THEME.colors.brandPrimary, marginBottom: 2 },
+    chatMsgText: { fontSize: 13, color: THEME.colors.textPrimary },
+    chatMsgSystemText: { fontSize: 12, color: '#1E40AF', fontWeight: '600' },
+    quickReactRow: { marginBottom: 10, maxHeight: 34 },
+    quickReactChip: {
+        backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: THEME.colors.borderSubtle,
+        borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, marginRight: 8,
+    },
+    quickReactText: { fontSize: 12, fontWeight: '700', color: THEME.colors.textPrimary },
+    chatInputRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+    chatInput: {
+        flex: 1, backgroundColor: '#F8FAFC', borderWidth: 1.5, borderColor: THEME.colors.borderSubtle,
+        borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, fontSize: 14, color: THEME.colors.textPrimary,
+    },
+    chatSendBtn: {
+        backgroundColor: THEME.colors.brandPrimary, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 11,
+    },
+    chatSendBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
 });
