@@ -18,14 +18,20 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.astuteweb.cvos",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSContactsUsageDescription": "Allow Conversation OS to show your friends so you can invite them into game lobbies."
       }
     },
     "android": {
       "package": "com.astuteweb.cvos"
     },
     "plugins": [
-      "./plugins/withCustomKeyboard.js"
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Allow Conversation OS to access your contacts to invite friends to game lobbies."
+        }
+      ]
     ],
     "extra": {
       "eas": {

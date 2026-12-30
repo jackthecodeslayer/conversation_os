@@ -22,7 +22,8 @@
     "expo-secure-store": "~12.3.1",
     "expo-crypto": "~12.4.1",
     "expo-device": "~5.4.0",
-    "expo-constants": "~14.4.2"
+    "expo-constants": "~14.4.2",
+    "expo-contacts": "~12.2.0"
   },
   "devDependencies": {
     "@babel/core": "^7.20.0"
