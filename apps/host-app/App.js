@@ -119,12 +119,15 @@ export default function App() {
         return `${baseUrl}?roomId=${encodeURIComponent(roomId)}`;
     };
 
-    const shareExperienceInvite = async (name, emoji, target, roomId) => {
+    const shareExperienceInvite = async (name, emoji, target, roomId, isTurnNudge = false) => {
         const inviteUrl = buildShareUrl(target, roomId);
+        const message = isTurnNudge
+            ? `Your turn in ${emoji} ${name}! Tap to see my move (no install needed): ${inviteUrl}`
+            : `Join me in ${emoji} ${name}! Tap to play right in chat (no install needed): ${inviteUrl}`;
         try {
             await Share.share({
                 title: `${emoji} ${name} • Conversation OS`,
-                message: `Join me in ${emoji} ${name}! Tap to play right in chat (no install needed): ${inviteUrl}`,
+                message,
                 url: inviteUrl,
             });
         } catch (_err) {
@@ -140,7 +143,7 @@ export default function App() {
 
         const roomId = appOrSession.roomId || `cvos-${target}-${Math.random().toString(36).slice(2, 8)}`;
         const baseUrl = target.startsWith('http') ? target : `${CVOS_HUB_BASE_URL}/${target}/`;
-        const fullUrl = `${baseUrl}?roomId=${encodeURIComponent(roomId)}&userId=${encodeURIComponent(userId)}`;
+        const fullUrl = `${baseUrl}?roomId=${encodeURIComponent(roomId)}&userId=${encodeURIComponent(userId)}&inApp=1`;
 
         if (!appOrSession.roomId) {
             setActiveSessions(prev => [
@@ -328,10 +331,10 @@ export default function App() {
                             {activeSession && (
                                 <TouchableOpacity 
                                     style={styles.inviteBtnWrap}
-                                    onPress={() => shareExperienceInvite(activeSession.name, activeSession.emoji, activeSession.target, activeSession.roomId)}
+                                    onPress={() => shareExperienceInvite(activeSession.name, activeSession.emoji, activeSession.target, activeSession.roomId, true)}
                                     activeOpacity={0.75}
                                 >
-                                    <Text style={styles.inviteBtnText}>Send to Chat</Text>
+                                    <Text style={styles.inviteBtnText}>Send Turn</Text>
                                 </TouchableOpacity>
                             )}
                             <TouchableOpacity 
@@ -348,6 +351,7 @@ export default function App() {
                             source={{ uri: activeSession.url }} 
                             style={{ flex: 1 }} 
                             allowsInlineMediaPlayback
+                            injectedJavaScriptBeforeContentLoaded="window.CVOS_IN_APP = true;"
                         />
                     )}
                 </SafeAreaView>
