@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
     View, Text, StyleSheet, TouchableOpacity, Modal, ScrollView,
-    SafeAreaView, Platform, StatusBar, Share, TextInput, Linking
+    SafeAreaView, Platform, StatusBar, Share, TextInput, Linking, Animated
 } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
@@ -24,28 +24,39 @@ const AVAILABILITY_OPTIONS = [
 
 const STOCK_EXPERIENCES = [
     // Flagship Card & Board Games
-    { id: '1', name: 'Chess Masters', emoji: '♟️', category: 'Classic Board', group: 'board', slug: 'chess', isHot: true },
-    { id: '2', name: 'Uno Live', emoji: '🃏', category: 'Card Game', group: 'board', slug: 'uno', isHot: true },
-    { id: '3', name: 'Wordle Blitz', emoji: '🟩', category: 'Word Puzzle', group: 'board', slug: 'wordle', isHot: true },
-    { id: '4', name: 'Connect 4', emoji: '🔴', category: 'Board Game', group: 'board', slug: 'connect-four' },
+    { id: '1', name: 'Chess', fullName: 'Chess Masters', emoji: '♟️', category: 'Board', group: 'board', slug: 'chess', pill: 'Active Turn', tint: '#E7EFE9', isHot: true },
+    { id: '2', name: 'Uno', fullName: 'Uno Live', emoji: '🃏', category: 'Party', group: 'party', slug: 'uno', pill: 'Your turn', tint: '#F5EAE4', isHot: true },
+    { id: '3', name: 'Whiteboard', fullName: 'Whiteboard', emoji: '✏️', category: 'Tools', group: 'tools', slug: 'whiteboard', pill: 'Your turn', tint: '#F4EFE4', isHot: true },
+    { id: '4', name: 'Wordle Blitz', fullName: 'Wordle Blitz', emoji: '🟩', category: 'Board', group: 'board', slug: 'wordle', pill: 'Quick', tint: '#E8F0E8', isHot: true },
+    { id: '5', name: 'Connect 4', fullName: 'Connect 4', emoji: '🔴', category: 'Board', group: 'board', slug: 'connect-four', pill: '2 Players', tint: '#F5E8E8' },
 
     // Productivity & Collaboration Tools
-    { id: '5', name: 'Whiteboard', emoji: '✏️', category: 'Shared Canvas', group: 'productivity', slug: 'whiteboard', isHot: true },
-    { id: '6', name: 'Splitter', emoji: '🧾', category: 'Bill Split', group: 'productivity', slug: 'splitter', isHot: true },
-    { id: '7', name: 'Planner', emoji: '📅', category: 'Scheduling', group: 'productivity', slug: 'planner' },
+    { id: '6', name: 'Splitter', fullName: 'Bill Splitter', emoji: '🧾', category: 'Tools', group: 'tools', slug: 'splitter', pill: 'Receipt OCR', tint: '#E8EFEF', isHot: true },
+    { id: '7', name: 'Planner', fullName: 'Group Planner', emoji: '📅', category: 'Tools', group: 'tools', slug: 'planner', pill: 'Schedule', tint: '#EAEBF4' },
 
     // Social Party & Arcade Games
-    { id: '8', name: 'Undercover', emoji: '🕵️', category: 'Party Game', group: 'party', slug: 'undercover' },
-    { id: '9', name: 'Scribble Chat', emoji: '🎨', category: 'Draw & Guess', group: 'party', slug: 'scribble' },
-    { id: '10', name: 'Trivia Blitz', emoji: '🎯', category: 'Trivia', group: 'party', slug: 'trivia' },
-    { id: '11', name: 'Flick Darts', emoji: '🎯', category: 'Arcade', group: 'party', slug: 'darts' },
-    { id: '12', name: 'Archery Clash', emoji: '🏹', category: 'Arcade', group: 'party', slug: 'archery' },
-    { id: '13', name: 'Word Forge', emoji: '🔤', category: 'Word Game', group: 'party', slug: 'word-forge' },
-    { id: '14', name: 'Tic-Tac-Toe', emoji: '❌', category: 'Quick Match', group: 'party', slug: 'tictactoe' },
+    { id: '8', name: 'Undercover', fullName: 'Undercover', emoji: '🕵️', category: 'Party', group: 'party', slug: 'undercover', pill: 'Bluffing', tint: '#ECEAF2' },
+    { id: '9', name: 'Scribble', fullName: 'Scribble Chat', emoji: '🎨', category: 'Party', group: 'party', slug: 'scribble', pill: 'Draw & Guess', tint: '#F5EDE4' },
+    { id: '10', name: 'Trivia Blitz', fullName: 'Trivia Blitz', emoji: '🎯', category: 'Party', group: 'party', slug: 'trivia', pill: '10s Rounds', tint: '#F4E8EE' },
+    { id: '11', name: 'Flick Darts', fullName: 'Flick Darts', emoji: '🎯', category: 'Board', group: 'board', slug: 'darts', pill: 'Arcade', tint: '#EFECE6' },
+    { id: '12', name: 'Archery', fullName: 'Archery Clash', emoji: '🏹', category: 'Board', group: 'board', slug: 'archery', pill: 'Arcade', tint: '#E9EFEA' },
+    { id: '13', name: 'Word Forge', fullName: 'Word Forge', emoji: '🔤', category: 'Board', group: 'board', slug: 'word-forge', pill: 'Word Grid', tint: '#F2EFE4' },
+    { id: '14', name: 'Tic-Tac-Toe', fullName: 'Tic-Tac-Toe', emoji: '❌', category: 'Board', group: 'board', slug: 'tictactoe', pill: '1 Min', tint: '#EFE9E9' },
+];
+
+const PEEK_FRIENDS = [
+    { id: 'p1', init: 'S', bg: '#FDE2D8', bubble: 'Your move!' },
+    { id: 'p2', init: 'M', bg: '#FDF3D0', bubble: null },
+    { id: 'p3', init: 'L', bg: '#DCEEFB', bubble: 'On it' },
+    { id: 'p4', init: 'A', bg: '#FBE4DF', bubble: 'Sketching' },
 ];
 
 export default function App() {
-    const [activeTab, setActiveTab] = useState('lobbies'); // 'lobbies' | 'explore' | 'contacts'
+    const [activeTab, setActiveTab] = useState('deck'); // 'deck' | 'crew' | 'lounge'
+    const [loungeFilter, setLoungeFilter] = useState('all'); // 'all' | 'board' | 'party' | 'tools'
+    const [centerIdx, setCenterIdx] = useState(0); // Centered card in the 3-card fan
+    const deckScaleAnim = useRef(new Animated.Value(1)).current;
+
     const [activeSession, setActiveSession] = useState(null);
     const [currentUser, setCurrentUser] = useState(null);
 
@@ -59,17 +70,18 @@ export default function App() {
     const [activeSessions, setActiveSessions] = useState([]);
     const [savedSquads, setSavedSquads] = useState([]);
 
-    // Lobby Text Chat & Activity Switcher (inside active session)
+    // Card Action / Deal Sheet
+    const [lobbyDraftExp, setLobbyDraftExp] = useState(null);
+    const [lobbyDraftExisting, setLobbyDraftExisting] = useState(null);
+    const [lobbyMode, setLobbyMode] = useState('1v1');
+    const [lobbyNameInput, setLobbyNameInput] = useState('');
+    const [selectedContacts, setSelectedContacts] = useState([]);
+
+    // Active Table Drawers (Chat & Switch Card)
     const [showLobbyChat, setShowLobbyChat] = useState(false);
     const [showSwitchModal, setShowSwitchModal] = useState(false);
     const [lobbyMessages, setLobbyMessages] = useState([]);
     const [chatDraft, setChatDraft] = useState('');
-
-    // Lobby Creator Modal
-    const [lobbyDraftExp, setLobbyDraftExp] = useState(null);
-    const [lobbyMode, setLobbyMode] = useState('1v1'); // '1v1' | 'group' | 'spectator'
-    const [lobbyNameInput, setLobbyNameInput] = useState('');
-    const [selectedContacts, setSelectedContacts] = useState([]);
 
     // Phone Contacts
     const [contactsPermission, setContactsPermission] = useState('undetermined');
@@ -228,67 +240,6 @@ export default function App() {
         return () => clearInterval(timer);
     }, [activeSession?.roomId, showLobbyChat]);
 
-    const sendLobbyMessage = async (textOverride = null) => {
-        const text = (textOverride !== null ? textOverride : chatDraft).trim();
-        if (!text || !activeSession?.roomId) return;
-        if (textOverride === null) setChatDraft('');
-        const userId = currentUser?.id || 'demo-user';
-        const myName = displayName || currentUser?.display_name || 'Player';
-        try {
-            const res = await fetch(`${CVOS_BACKEND_URL}/api/sessions/${encodeURIComponent(activeSession.roomId)}/messages`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ userId, displayName: myName, text })
-            });
-            const data = await res.json();
-            if (data.message) {
-                setLobbyMessages(prev => [...prev, data.message]);
-            }
-        } catch (_e) {}
-    };
-
-    const switchLobbyActivity = async (exp) => {
-        if (!activeSession?.roomId) return;
-        const userId = currentUser?.id || 'demo-user';
-        const myName = displayName || currentUser?.display_name || 'Player';
-        const baseUrl = `${CVOS_HUB_BASE_URL}/${exp.slug}/`;
-        const newUrl = `${baseUrl}?roomId=${encodeURIComponent(activeSession.roomId)}&userId=${encodeURIComponent(userId)}&displayName=${encodeURIComponent(myName)}&inApp=1`;
-
-        setShowSwitchModal(false);
-        setActiveSession(prev => ({
-            ...prev,
-            name: exp.name,
-            emoji: exp.emoji,
-            target: exp.slug,
-            url: newUrl,
-        }));
-
-        fetch(`${CVOS_BACKEND_URL}/api/sessions/${encodeURIComponent(activeSession.roomId)}/switch`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                slug: exp.slug,
-                gameName: exp.name,
-                emoji: exp.emoji,
-                userId,
-                displayName: myName,
-            })
-        }).catch(() => {});
-    };
-
-    const cycleAvailability = () => {
-        const idx = AVAILABILITY_OPTIONS.indexOf(availability);
-        const next = AVAILABILITY_OPTIONS[(idx + 1) % AVAILABILITY_OPTIONS.length];
-        setAvailability(next);
-        if (currentUser?.id) {
-            fetch(`${CVOS_BACKEND_URL}/api/auth/status`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ userId: currentUser.id, status: next })
-            }).catch(() => {});
-        }
-    };
-
     const saveDisplayName = async () => {
         const cleaned = nameDraft.trim().slice(0, 24);
         if (!cleaned) return;
@@ -300,6 +251,19 @@ export default function App() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ userId: currentUser.id, displayName: cleaned })
+            }).catch(() => {});
+        }
+    };
+
+    const cycleAvailability = () => {
+        const idx = AVAILABILITY_OPTIONS.indexOf(availability);
+        const next = AVAILABILITY_OPTIONS[(idx + 1) % AVAILABILITY_OPTIONS.length];
+        setAvailability(next);
+        if (currentUser?.id) {
+            fetch(`${CVOS_BACKEND_URL}/api/auth/status`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ userId: currentUser.id, status: next })
             }).catch(() => {});
         }
     };
@@ -330,10 +294,11 @@ export default function App() {
         } catch (_err) {}
     };
 
-    const openLobbyCreator = (exp, preselectedContact = null) => {
+    const openDealSheet = (exp, preselectedContact = null, existingSession = null) => {
         setLobbyDraftExp(exp);
+        setLobbyDraftExisting(existingSession);
         setLobbyMode(preselectedContact ? '1v1' : '1v1');
-        setLobbyNameInput('');
+        setLobbyNameInput(existingSession?.lobbyName || '');
         setSelectedContacts(preselectedContact ? [preselectedContact] : []);
     };
 
@@ -351,7 +316,7 @@ export default function App() {
         const exp = lobbyDraftExp;
         const userId = currentUser?.id || 'demo-user';
         const myName = displayName || currentUser?.display_name || 'Player';
-        const roomId = `cvos-${exp.slug}-${Math.random().toString(36).slice(2, 8)}`;
+        const roomId = lobbyDraftExisting?.roomId || `cvos-${exp.slug}-${Math.random().toString(36).slice(2, 8)}`;
         const trimmedLobbyName = lobbyNameInput.trim();
         const invitedNames = selectedContacts.map(c => c.name);
 
@@ -364,7 +329,7 @@ export default function App() {
             body: JSON.stringify({
                 roomId,
                 slug: exp.slug,
-                gameName: exp.name,
+                gameName: exp.fullName || exp.name,
                 emoji: exp.emoji,
                 userId,
                 displayName: myName,
@@ -376,13 +341,13 @@ export default function App() {
 
         const opponentLabel = invitedNames.length > 0
             ? `Invited: ${invitedNames.slice(0, 2).join(', ')}${invitedNames.length > 2 ? ` +${invitedNames.length - 2}` : ''}`
-            : 'Open Lobby';
+            : (lobbyDraftExisting?.opponentName || 'Open Table');
 
         setActiveSessions(prev => [
             {
                 id: roomId,
                 roomId,
-                gameName: exp.name,
+                gameName: exp.fullName || exp.name,
                 emoji: exp.emoji,
                 lobbyName: trimmedLobbyName || null,
                 mode: lobbyMode,
@@ -395,7 +360,6 @@ export default function App() {
             ...prev.filter(s => s.roomId !== roomId).slice(0, 19),
         ]);
 
-        // Save Persistent Squad Room if named or multi-contact
         if (trimmedLobbyName || invitedNames.length > 1) {
             const squadName = trimmedLobbyName || invitedNames.slice(0, 2).join(' & ');
             const squadObj = {
@@ -418,8 +382,9 @@ export default function App() {
         }
 
         setLobbyDraftExp(null);
+        setLobbyDraftExisting(null);
         setActiveSession({
-            name: exp.name,
+            name: exp.fullName || exp.name,
             emoji: exp.emoji,
             target: exp.slug,
             roomId,
@@ -428,9 +393,9 @@ export default function App() {
         });
 
         if (deliveryMethod === 'whatsapp') {
-            shareInvite(exp.name, exp.emoji, exp.slug, roomId, trimmedLobbyName, true);
+            shareInvite(exp.fullName || exp.name, exp.emoji, exp.slug, roomId, trimmedLobbyName, true);
         } else if (deliveryMethod === 'share') {
-            shareInvite(exp.name, exp.emoji, exp.slug, roomId, trimmedLobbyName, false);
+            shareInvite(exp.fullName || exp.name, exp.emoji, exp.slug, roomId, trimmedLobbyName, false);
         }
     };
 
@@ -450,289 +415,417 @@ export default function App() {
         });
     };
 
+    const sendLobbyMessage = async (textOverride = null) => {
+        const text = (textOverride !== null ? textOverride : chatDraft).trim();
+        if (!text || !activeSession?.roomId) return;
+        if (textOverride === null) setChatDraft('');
+        const userId = currentUser?.id || 'demo-user';
+        const myName = displayName || currentUser?.display_name || 'Player';
+        try {
+            const res = await fetch(`${CVOS_BACKEND_URL}/api/sessions/${encodeURIComponent(activeSession.roomId)}/messages`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ userId, displayName: myName, text })
+            });
+            const data = await res.json();
+            if (data.message) {
+                setLobbyMessages(prev => [...prev, data.message]);
+            }
+        } catch (_e) {}
+    };
+
+    const switchLobbyActivity = async (exp) => {
+        if (!activeSession?.roomId) return;
+        const userId = currentUser?.id || 'demo-user';
+        const myName = displayName || currentUser?.display_name || 'Player';
+        const baseUrl = `${CVOS_HUB_BASE_URL}/${exp.slug}/`;
+        const newUrl = `${baseUrl}?roomId=${encodeURIComponent(activeSession.roomId)}&userId=${encodeURIComponent(userId)}&displayName=${encodeURIComponent(myName)}&inApp=1`;
+
+        setShowSwitchModal(false);
+        setActiveSession(prev => ({
+            ...prev,
+            name: exp.fullName || exp.name,
+            emoji: exp.emoji,
+            target: exp.slug,
+            url: newUrl,
+        }));
+
+        fetch(`${CVOS_BACKEND_URL}/api/sessions/${encodeURIComponent(activeSession.roomId)}/switch`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                slug: exp.slug,
+                gameName: exp.fullName || exp.name,
+                emoji: exp.emoji,
+                userId,
+                displayName: myName,
+            })
+        }).catch(() => {});
+    };
+
+    // Build the 3-card hand for the Home Deck (live sessions first, then flagship stock cards)
+    const deckHand = (() => {
+        const mappedSessions = activeSessions.slice(0, 3).map(s => {
+            const stock = STOCK_EXPERIENCES.find(e => e.slug === s.target) || STOCK_EXPERIENCES[0];
+            return {
+                id: s.roomId,
+                title: stock.name,
+                fullName: s.gameName,
+                emoji: s.emoji || stock.emoji,
+                pill: s.isMyTurn ? 'Active Turn' : 'Waiting',
+                sub: s.opponentName,
+                tint: stock.tint,
+                exp: stock,
+                session: s,
+            };
+        });
+        const defaults = [STOCK_EXPERIENCES[0], STOCK_EXPERIENCES[1], STOCK_EXPERIENCES[2]].map(e => ({
+            id: `stock-${e.slug}`,
+            title: e.name,
+            fullName: e.fullName,
+            emoji: e.emoji,
+            pill: e.pill,
+            sub: e.category,
+            tint: e.tint,
+            exp: e,
+            session: null,
+        }));
+        const merged = [...mappedSessions];
+        for (const d of defaults) {
+            if (merged.length < 3 && !merged.some(m => m.exp.slug === d.exp.slug)) {
+                merged.push(d);
+            }
+        }
+        return merged.slice(0, 3);
+    })();
+
+    const safeCenter = centerIdx % deckHand.length;
+    const leftIdx = (safeCenter + 2) % 3;
+    const rightIdx = (safeCenter + 1) % 3;
+
+    const handleCardPress = (idx) => {
+        if (idx === safeCenter) {
+            const item = deckHand[idx];
+            if (item.session) {
+                openDealSheet(item.exp, null, item.session);
+            } else {
+                openDealSheet(item.exp);
+            }
+        } else {
+            deckScaleAnim.setValue(0.95);
+            setCenterIdx(idx);
+            Animated.spring(deckScaleAnim, {
+                toValue: 1,
+                friction: 6,
+                tension: 90,
+                useNativeDriver: true,
+            }).start();
+        }
+    };
+
+    const filteredLounge = loungeFilter === 'all'
+        ? STOCK_EXPERIENCES
+        : STOCK_EXPERIENCES.filter(e => e.group === loungeFilter);
+
     const filteredContacts = contactsList.filter(c =>
         c.name.toLowerCase().includes(contactSearch.trim().toLowerCase())
     );
 
-    const renderExperienceGrid = (groupKey, heading) => {
-        const items = STOCK_EXPERIENCES.filter(e => e.group === groupKey);
-        return (
-            <View style={styles.sectionBlock}>
-                <Text style={styles.sectionHeading}>{heading}</Text>
-                <View style={styles.bentoGrid}>
-                    {items.map(exp => (
-                        <TouchableOpacity
-                            key={exp.id}
-                            style={styles.bentoCard}
-                            activeOpacity={0.8}
-                            onPress={() => openLobbyCreator(exp)}
-                        >
-                            <View style={styles.bentoCardTop}>
-                                <View style={styles.bentoIconWrap}>
-                                    <Text style={styles.bentoEmoji}>{exp.emoji}</Text>
-                                </View>
-                                {exp.isHot && (
-                                    <View style={styles.hotBadge}>
-                                        <Text style={styles.hotBadgeText}>HOT</Text>
-                                    </View>
-                                )}
-                            </View>
-                            <Text style={styles.bentoTitle} numberOfLines={1}>{exp.name}</Text>
-                            <Text style={styles.bentoSub} numberOfLines={1}>{exp.category}</Text>
-                        </TouchableOpacity>
-                    ))}
-                </View>
-            </View>
-        );
-    };
+    const activeSquadLabel = savedSquads[0]?.name?.toUpperCase() || (displayName ? `${displayName.toUpperCase()}'S DECK` : 'SUNDAY CREW');
 
     return (
         <SafeAreaView style={styles.container}>
             <StatusBar barStyle="dark-content" />
 
-            {/* Top Brand Bar */}
-            <View style={styles.topBar}>
-                <View style={styles.brandRow}>
-                    <View style={styles.brandLogoCircle}>
-                        <Text style={styles.brandLogoText}>C</Text>
-                    </View>
-                    <View>
-                        <Text style={styles.brandTitle}>Conversation OS</Text>
-                        <Text style={styles.brandSubtitle}>Lobbies • Games • Shared Tools</Text>
-                    </View>
-                </View>
-                <TouchableOpacity
-                    style={styles.profilePill}
-                    activeOpacity={0.75}
-                    onPress={() => {
-                        setNameDraft(displayName);
-                        setShowNameModal(true);
-                    }}
-                >
-                    <View style={styles.statusLiveDot} />
-                    <Text style={styles.profilePillText}>{displayName || 'Set Name'}</Text>
-                </TouchableOpacity>
-            </View>
-
-            {/* Main Content Area */}
-            <ScrollView style={styles.mainScroll} contentContainerStyle={styles.mainScrollContent} showsVerticalScrollIndicator={false}>
-                {activeTab === 'lobbies' && (
-                    <View>
-                        {/* Hero Action Row */}
-                        <View style={styles.heroCard}>
-                            <View style={styles.heroTextWrap}>
-                                <Text style={styles.heroTitle}>Start a Live Lobby</Text>
-                                <Text style={styles.heroSub}>Challenge contacts, send to WhatsApp groups, or collaborate live.</Text>
-                            </View>
-                            <TouchableOpacity
-                                style={styles.heroBtn}
-                                activeOpacity={0.85}
-                                onPress={() => setActiveTab('explore')}
-                            >
-                                <Text style={styles.heroBtnText}>+ New Lobby</Text>
-                            </TouchableOpacity>
-                        </View>
-
-                        {/* Availability Status Bar */}
-                        <TouchableOpacity style={styles.availabilityBar} activeOpacity={0.8} onPress={cycleAvailability}>
-                            <View style={styles.availabilityLeft}>
-                                <View style={[styles.availDot, availability === 'Busy' && styles.availDotBusy]} />
-                                <Text style={styles.availabilityText}>{availability}</Text>
-                            </View>
-                            <Text style={styles.availabilityTap}>Tap to switch</Text>
-                        </TouchableOpacity>
-
-                        {/* Saved Squads */}
-                        {savedSquads.length > 0 && (
-                            <View style={styles.sectionBlock}>
-                                <Text style={styles.sectionHeading}>PERSISTENT SQUAD ROOMS</Text>
-                                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.squadScroll}>
-                                    {savedSquads.map(squad => (
-                                        <TouchableOpacity
-                                            key={squad.id}
-                                            style={styles.squadChip}
-                                            activeOpacity={0.8}
-                                            onPress={() => {
-                                                const exp = STOCK_EXPERIENCES.find(e => e.slug === squad.lastSlug) || STOCK_EXPERIENCES[0];
-                                                if (squad.roomId) {
-                                                    resumeSession({
-                                                        roomId: squad.roomId,
-                                                        target: exp.slug,
-                                                        gameName: exp.name,
-                                                        emoji: exp.emoji,
-                                                        lobbyName: squad.name,
-                                                    });
-                                                } else {
-                                                    setLobbyDraftExp(exp);
-                                                    setLobbyMode('group');
-                                                    setLobbyNameInput(squad.name);
-                                                    setSelectedContacts(squad.members.map((m, idx) => ({ id: `sq-${idx}`, name: m })));
-                                                }
-                                            }}
-                                        >
-                                            <View style={styles.squadTopRow}>
-                                                <Text style={styles.squadChipTitle}>👥 {squad.name}</Text>
-                                                <Text style={styles.streakBadge}>🔥 {squad.streakDays || 1}d</Text>
-                                            </View>
-                                            <Text style={styles.squadChipSub}>{squad.members.length || 2} members • Tap to drop in</Text>
-                                        </TouchableOpacity>
-                                    ))}
-                                </ScrollView>
-                            </View>
-                        )}
-
-                        {/* Active Lobbies & Matches */}
-                        <View style={styles.sectionTitleRow}>
-                            <Text style={styles.sectionHeading}>ACTIVE LOBBIES</Text>
-                            <Text style={styles.activeCountBadge}>{activeSessions.length} live</Text>
-                        </View>
-
-                        {activeSessions.length > 0 ? (
-                            activeSessions.map(session => (
+            {/* MAIN CONTENT */}
+            <View style={styles.mainWrap}>
+                {activeTab === 'deck' && (
+                    <View style={styles.deckScreen}>
+                        {/* Editorial Tabletop Header */}
+                        <View style={styles.editorialHeader}>
+                            <View style={styles.headerTopRow}>
                                 <TouchableOpacity
-                                    key={session.id}
-                                    style={styles.activeSessionCard}
-                                    activeOpacity={0.85}
-                                    onPress={() => resumeSession(session)}
+                                    style={styles.eyebrowPill}
+                                    activeOpacity={0.75}
+                                    onPress={() => {
+                                        setNameDraft(displayName);
+                                        setShowNameModal(true);
+                                    }}
                                 >
-                                    <View style={styles.sessionIconBox}>
-                                        <Text style={styles.sessionEmoji}>{session.emoji}</Text>
-                                    </View>
-                                    <View style={styles.sessionMeta}>
-                                        <View style={styles.sessionHeaderRow}>
-                                            <Text style={styles.sessionGameTitle} numberOfLines={1}>
-                                                {session.lobbyName ? `${session.lobbyName} • ${session.gameName}` : session.gameName}
-                                            </Text>
-                                            <View style={[styles.statusBadge, session.isMyTurn ? styles.statusBadgeTurn : styles.statusBadgeWait]}>
-                                                <Text style={[styles.statusBadgeText, session.isMyTurn ? styles.statusBadgeTextTurn : styles.statusBadgeTextWait]}>
-                                                    {session.status}
-                                                </Text>
+                                    <Text style={styles.eyebrowText}>{activeSquadLabel}</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    style={styles.dealNewPill}
+                                    activeOpacity={0.8}
+                                    onPress={() => setActiveTab('lounge')}
+                                >
+                                    <Text style={styles.dealNewPillText}>+ Deal Card</Text>
+                                </TouchableOpacity>
+                            </View>
+                            <Text style={styles.heroDisplayTitle}>Your Turn</Text>
+                        </View>
+
+                        {/* Peeking Friends & Speech Bubbles */}
+                        <View style={styles.peekSection}>
+                            <View style={styles.speechRow}>
+                                {PEEK_FRIENDS.map((f, i) => (
+                                    <View key={f.id} style={styles.speechSlot}>
+                                        {f.bubble ? (
+                                            <View style={[styles.speechBubble, i === 2 && styles.speechBubbleHigh]}>
+                                                <Text style={styles.speechText}>{f.bubble}</Text>
                                             </View>
-                                        </View>
-                                        <Text style={styles.sessionOpponent} numberOfLines={1}>
-                                            {session.opponentName} • {session.lastPlayed}
-                                        </Text>
-                                    </View>
-                                    <TouchableOpacity
-                                        style={styles.sessionShareBtn}
-                                        activeOpacity={0.75}
-                                        onPress={() => shareInvite(session.gameName, session.emoji, session.target, session.roomId, session.lobbyName, false)}
-                                    >
-                                        <Text style={styles.sessionShareBtnText}>Invite</Text>
-                                    </TouchableOpacity>
-                                    <View style={styles.resumeButton}>
-                                        <Text style={styles.resumeButtonText}>Open</Text>
-                                    </View>
-                                </TouchableOpacity>
-                            ))
-                        ) : (
-                            <View style={styles.emptySessionCard}>
-                                <Text style={styles.emptySessionTitle}>No active lobbies yet</Text>
-                                <Text style={styles.emptySessionSub}>
-                                    Pick any of the 14 games or tools to spin up a 1v1 or group lobby and invite friends via Contacts or WhatsApp.
-                                </Text>
-                            </View>
-                        )}
-                    </View>
-                )}
-
-                {activeTab === 'explore' && (
-                    <View>
-                        {renderExperienceGrid('board', 'FLAGSHIP BOARD & CARD')}
-                        {renderExperienceGrid('productivity', 'COLLABORATION & TOOLS')}
-                        {renderExperienceGrid('party', 'SOCIAL PARTY & ARCADE')}
-                    </View>
-                )}
-
-                {activeTab === 'contacts' && (
-                    <View>
-                        <Text style={styles.sectionHeading}>INVITE FROM CONTACTS</Text>
-                        {contactsPermission !== 'granted' ? (
-                            <View style={styles.contactsPromptCard}>
-                                <Text style={styles.contactsPromptEmoji}>👥</Text>
-                                <Text style={styles.contactsPromptTitle}>Connect Your Contacts</Text>
-                                <Text style={styles.contactsPromptSub}>
-                                    Pick friends straight from your address book to create 1v1 or group lobbies in one tap. Your contacts stay private on your device.
-                                </Text>
-                                <TouchableOpacity style={styles.contactsAllowBtn} onPress={loadPhoneContacts} activeOpacity={0.85}>
-                                    <Text style={styles.contactsAllowBtnText}>Allow Contacts Access</Text>
-                                </TouchableOpacity>
-                            </View>
-                        ) : (
-                            <View>
-                                <TextInput
-                                    style={styles.searchInput}
-                                    value={contactSearch}
-                                    onChangeText={setContactSearch}
-                                    placeholder="Search contacts..."
-                                    placeholderTextColor="#94A3B8"
-                                />
-                                {filteredContacts.map(contact => (
-                                    <View key={contact.id} style={styles.contactRow}>
-                                        <View style={styles.contactAvatar}>
-                                            <Text style={styles.contactAvatarText}>{contact.name.charAt(0).toUpperCase()}</Text>
-                                        </View>
-                                        <View style={styles.contactMeta}>
-                                            <Text style={styles.contactName} numberOfLines={1}>{contact.name}</Text>
-                                            {!!contact.phone && <Text style={styles.contactPhone}>{contact.phone}</Text>}
-                                        </View>
-                                        <TouchableOpacity
-                                            style={styles.challengeBtn}
-                                            activeOpacity={0.8}
-                                            onPress={() => openLobbyCreator(STOCK_EXPERIENCES[0], contact)}
-                                        >
-                                            <Text style={styles.challengeBtnText}>Create Lobby</Text>
-                                        </TouchableOpacity>
+                                        ) : null}
                                     </View>
                                 ))}
-                                {filteredContacts.length === 0 && (
-                                    <Text style={styles.emptyContactsText}>No matching contacts found.</Text>
-                                )}
                             </View>
-                        )}
+                            <View style={styles.avatarRow}>
+                                {PEEK_FRIENDS.map((f) => (
+                                    <View key={f.id} style={[styles.peekAvatar, { backgroundColor: f.bg }]}>
+                                        <Text style={styles.peekAvatarText}>{f.init}</Text>
+                                    </View>
+                                ))}
+                            </View>
+                        </View>
+
+                        {/* Fanned 3-Card Hand */}
+                        <View style={styles.fanStage}>
+                            {[
+                                { idx: leftIdx, style: styles.cardLeft },
+                                { idx: rightIdx, style: styles.cardRight },
+                                { idx: safeCenter, style: styles.cardCenter },
+                            ].map(({ idx, style }) => {
+                                const card = deckHand[idx];
+                                const isCenter = idx === safeCenter;
+                                return (
+                                    <Animated.View
+                                        key={card.id}
+                                        style={[
+                                            styles.playingCard,
+                                            style,
+                                            isCenter && { transform: [{ scale: deckScaleAnim }] },
+                                        ]}
+                                    >
+                                        <TouchableOpacity
+                                            style={styles.playingCardInner}
+                                            activeOpacity={0.92}
+                                            onPress={() => handleCardPress(idx)}
+                                        >
+                                            <View style={[styles.cardArtWindow, { backgroundColor: card.tint }]}>
+                                                <View style={styles.cardBadgePill}>
+                                                    <Text style={styles.cardBadgeText}>{card.pill}</Text>
+                                                </View>
+                                                <Text style={styles.cardArtPlaceholderEmoji}>{card.emoji}</Text>
+                                                <Text style={styles.cardArtSub}>{card.sub}</Text>
+                                            </View>
+                                            <Text style={styles.cardTitle} numberOfLines={1}>{card.title}</Text>
+                                        </TouchableOpacity>
+                                    </Animated.View>
+                                );
+                            })}
+                        </View>
+
+                        <Text style={styles.fanHint}>Tap side cards to fan • Tap center card to play</Text>
                     </View>
                 )}
-            </ScrollView>
 
-            {/* Bottom Navigation Bar */}
-            <View style={styles.bottomNav}>
-                <TouchableOpacity
-                    style={[styles.navItem, activeTab === 'lobbies' && styles.navItemActive]}
-                    onPress={() => setActiveTab('lobbies')}
-                >
-                    <Text style={styles.navIcon}>🎮</Text>
-                    <Text style={[styles.navLabel, activeTab === 'lobbies' && styles.navLabelActive]}>Lobbies</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                    style={[styles.navItem, activeTab === 'explore' && styles.navItemActive]}
-                    onPress={() => setActiveTab('explore')}
-                >
-                    <Text style={styles.navIcon}>✨</Text>
-                    <Text style={[styles.navLabel, activeTab === 'explore' && styles.navLabelActive]}>14 Apps</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                    style={[styles.navItem, activeTab === 'contacts' && styles.navItemActive]}
-                    onPress={() => setActiveTab('contacts')}
-                >
-                    <Text style={styles.navIcon}>👥</Text>
-                    <Text style={[styles.navLabel, activeTab === 'contacts' && styles.navLabelActive]}>Contacts</Text>
-                </TouchableOpacity>
+                {activeTab === 'crew' && (
+                    <ScrollView style={styles.scrollTab} contentContainerStyle={styles.scrollTabContent} showsVerticalScrollIndicator={false}>
+                        <View style={styles.tabHeaderBlock}>
+                            <View style={styles.eyebrowPill}>
+                                <Text style={styles.eyebrowText}>YOUR CREW</Text>
+                            </View>
+                            <Text style={styles.tabDisplayTitle}>Friends</Text>
+                        </View>
+
+                        {/* Availability Status Card */}
+                        <TouchableOpacity style={styles.availCard} activeOpacity={0.8} onPress={cycleAvailability}>
+                            <View style={styles.availLeft}>
+                                <View style={[styles.availDot, availability === 'Busy' && styles.availDotBusy]} />
+                                <Text style={styles.availText}>{availability}</Text>
+                            </View>
+                            <Text style={styles.availTap}>Tap</Text>
+                        </TouchableOpacity>
+
+                        {/* Persistent Squad Decks */}
+                        {savedSquads.length > 0 && (
+                            <View style={styles.sectionBlock}>
+                                <Text style={styles.sectionLabel}>SQUAD DECKS</Text>
+                                <View style={styles.twoColGrid}>
+                                    {savedSquads.map(sq => (
+                                        <TouchableOpacity
+                                            key={sq.id}
+                                            style={styles.miniDeckCard}
+                                            activeOpacity={0.85}
+                                            onPress={() => {
+                                                const exp = STOCK_EXPERIENCES.find(e => e.slug === sq.lastSlug) || STOCK_EXPERIENCES[0];
+                                                resumeSession({
+                                                    roomId: sq.roomId,
+                                                    target: exp.slug,
+                                                    gameName: exp.fullName,
+                                                    emoji: exp.emoji,
+                                                    lobbyName: sq.name,
+                                                });
+                                            }}
+                                        >
+                                            <View style={styles.miniDeckPillRow}>
+                                                <Text style={styles.miniDeckPill}>Squad</Text>
+                                                <Text style={styles.miniDeckStreak}>🔥 {sq.streakDays || 1}d</Text>
+                                            </View>
+                                            <Text style={styles.miniDeckTitle} numberOfLines={1}>{sq.name}</Text>
+                                            <Text style={styles.miniDeckSub}>{sq.members?.length || 2} friends</Text>
+                                        </TouchableOpacity>
+                                    ))}
+                                </View>
+                            </View>
+                        )}
+
+                        {/* Contacts Section */}
+                        <View style={styles.sectionBlock}>
+                            <Text style={styles.sectionLabel}>CONTACTS</Text>
+                            {contactsPermission !== 'granted' ? (
+                                <View style={styles.contactsPromptCard}>
+                                    <Text style={styles.contactsPromptTitle}>Connect Phone Contacts</Text>
+                                    <Text style={styles.contactsPromptSub}>
+                                        Pick friends from your address book to deal a 1v1 or group card in one tap.
+                                    </Text>
+                                    <TouchableOpacity style={styles.darkPillBtn} onPress={loadPhoneContacts} activeOpacity={0.85}>
+                                        <Text style={styles.darkPillBtnText}>Allow Contacts Access</Text>
+                                    </TouchableOpacity>
+                                </View>
+                            ) : (
+                                <View>
+                                    <TextInput
+                                        style={styles.searchInput}
+                                        value={contactSearch}
+                                        onChangeText={setContactSearch}
+                                        placeholder="Search contacts..."
+                                        placeholderTextColor={THEME.colors.textMuted}
+                                    />
+                                    {filteredContacts.map(contact => (
+                                        <View key={contact.id} style={styles.contactRow}>
+                                            <View style={styles.contactAvatar}>
+                                                <Text style={styles.contactAvatarText}>{contact.name.charAt(0).toUpperCase()}</Text>
+                                            </View>
+                                            <View style={styles.contactMeta}>
+                                                <Text style={styles.contactName} numberOfLines={1}>{contact.name}</Text>
+                                                {!!contact.phone && <Text style={styles.contactPhone}>{contact.phone}</Text>}
+                                            </View>
+                                            <TouchableOpacity
+                                                style={styles.dealRowBtn}
+                                                activeOpacity={0.8}
+                                                onPress={() => openDealSheet(STOCK_EXPERIENCES[0], contact)}
+                                            >
+                                                <Text style={styles.dealRowBtnText}>Deal</Text>
+                                            </TouchableOpacity>
+                                        </View>
+                                    ))}
+                                </View>
+                            )}
+                        </View>
+                    </ScrollView>
+                )}
+
+                {activeTab === 'lounge' && (
+                    <View style={styles.loungeTab}>
+                        <View style={styles.tabHeaderBlock}>
+                            <View style={styles.eyebrowPill}>
+                                <Text style={styles.eyebrowText}>14 CARDS</Text>
+                            </View>
+                            <Text style={styles.tabDisplayTitle}>Game Lounge</Text>
+                        </View>
+
+                        {/* Filter Pills */}
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterRow} contentContainerStyle={styles.filterRowContent}>
+                            {[
+                                { k: 'all', l: 'All Cards' },
+                                { k: 'board', l: 'Board' },
+                                { k: 'party', l: 'Party' },
+                                { k: 'tools', l: 'Tools' },
+                            ].map(f => {
+                                const active = loungeFilter === f.k;
+                                return (
+                                    <TouchableOpacity
+                                        key={f.k}
+                                        style={[styles.filterPill, active && styles.filterPillActive]}
+                                        onPress={() => setLoungeFilter(f.k)}
+                                    >
+                                        <Text style={[styles.filterPillText, active && styles.filterPillTextActive]}>{f.l}</Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
+                        </ScrollView>
+
+                        {/* Collectible Playing Cards Grid */}
+                        <ScrollView style={styles.loungeScroll} contentContainerStyle={styles.loungeGrid} showsVerticalScrollIndicator={false}>
+                            {filteredLounge.map(exp => (
+                                <TouchableOpacity
+                                    key={exp.id}
+                                    style={styles.loungeCard}
+                                    activeOpacity={0.88}
+                                    onPress={() => openDealSheet(exp)}
+                                >
+                                    <View style={[styles.loungeArtWindow, { backgroundColor: exp.tint }]}>
+                                        <View style={styles.loungeCardPill}>
+                                            <Text style={styles.loungeCardPillText}>{exp.pill}</Text>
+                                        </View>
+                                        <Text style={styles.loungeCardEmoji}>{exp.emoji}</Text>
+                                    </View>
+                                    <Text style={styles.loungeCardTitle} numberOfLines={1}>{exp.name}</Text>
+                                </TouchableOpacity>
+                            ))}
+                        </ScrollView>
+                    </View>
+                )}
             </View>
 
-            {/* Create Lobby Modal */}
+            {/* Floating Pill Bottom Dock (Exact Reference Match: Deck / Crew / Lounge) */}
+            <View style={styles.floatingDockOuter}>
+                <View style={styles.floatingDock}>
+                    {[
+                        { key: 'deck', icon: '🃏', label: 'Deck' },
+                        { key: 'crew', icon: '👥', label: 'Crew' },
+                        { key: 'lounge', icon: '🛋️', label: 'Lounge' },
+                    ].map(tab => {
+                        const active = activeTab === tab.key;
+                        return (
+                            <TouchableOpacity
+                                key={tab.key}
+                                style={[styles.dockItem, active && styles.dockItemActive]}
+                                activeOpacity={0.8}
+                                onPress={() => setActiveTab(tab.key)}
+                            >
+                                <Text style={[styles.dockIcon, !active && styles.dockIconMuted]}>{tab.icon}</Text>
+                                <Text style={[styles.dockLabel, active && styles.dockLabelActive]}>{tab.label}</Text>
+                            </TouchableOpacity>
+                        );
+                    })}
+                </View>
+            </View>
+
+            {/* LAYER 2: Cream Card Action / Deal Sheet */}
             <Modal visible={!!lobbyDraftExp} transparent animationType="slide">
                 <View style={styles.sheetOverlay}>
                     <View style={styles.sheetCard}>
                         {lobbyDraftExp && (
                             <View>
+                                <View style={styles.sheetHandle} />
                                 <View style={styles.sheetHeader}>
-                                    <Text style={styles.sheetTitle}>{lobbyDraftExp.emoji} {lobbyDraftExp.name}</Text>
-                                    <TouchableOpacity onPress={() => setLobbyDraftExp(null)}>
-                                        <Text style={styles.sheetClose}>✕</Text>
+                                    <View style={[styles.sheetThumb, { backgroundColor: lobbyDraftExp.tint }]}>
+                                        <Text style={styles.sheetThumbEmoji}>{lobbyDraftExp.emoji}</Text>
+                                    </View>
+                                    <View style={styles.sheetHeaderMeta}>
+                                        <Text style={styles.sheetPill}>{lobbyDraftExp.pill}</Text>
+                                        <Text style={styles.sheetTitle}>{lobbyDraftExp.fullName || lobbyDraftExp.name}</Text>
+                                    </View>
+                                    <TouchableOpacity
+                                        style={styles.sheetCloseBtn}
+                                        onPress={() => { setLobbyDraftExp(null); setLobbyDraftExisting(null); }}
+                                    >
+                                        <Text style={styles.sheetCloseText}>✕</Text>
                                     </TouchableOpacity>
                                 </View>
 
-                                {/* Switch Experience Quick Chips if came from Contacts */}
+                                {/* Switch Experience Chips if picking from Contacts */}
                                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.expPickerRow}>
                                     {STOCK_EXPERIENCES.map(exp => (
                                         <TouchableOpacity
@@ -740,18 +833,19 @@ export default function App() {
                                             style={[styles.expMiniChip, exp.slug === lobbyDraftExp.slug && styles.expMiniChipActive]}
                                             onPress={() => setLobbyDraftExp(exp)}
                                         >
-                                            <Text style={styles.expMiniText}>{exp.emoji} {exp.name}</Text>
+                                            <Text style={[styles.expMiniText, exp.slug === lobbyDraftExp.slug && styles.expMiniTextActive]}>
+                                                {exp.emoji} {exp.name}
+                                            </Text>
                                         </TouchableOpacity>
                                     ))}
                                 </ScrollView>
 
-                                {/* Mode Selector */}
-                                <Text style={styles.fieldLabel}>LOBBY TYPE</Text>
+                                <Text style={styles.fieldLabel}>TABLE TYPE</Text>
                                 <View style={styles.modeRow}>
                                     {[
                                         { key: '1v1', label: '1v1 Match' },
-                                        { key: 'group', label: 'Group Lobby' },
-                                        { key: 'spectator', label: 'Open + Spectators' },
+                                        { key: 'group', label: 'Group Deck' },
+                                        { key: 'spectator', label: 'Open Table' },
                                     ].map(m => (
                                         <TouchableOpacity
                                             key={m.key}
@@ -765,19 +859,18 @@ export default function App() {
                                     ))}
                                 </View>
 
-                                {/* Optional Lobby Name */}
-                                <Text style={styles.fieldLabel}>LOBBY / SQUAD NAME (OPTIONAL)</Text>
+                                <Text style={styles.fieldLabel}>SQUAD / TABLE NAME (OPTIONAL)</Text>
                                 <TextInput
-                                    style={styles.nameInput}
+                                    style={styles.paperInput}
                                     value={lobbyNameInput}
                                     onChangeText={setLobbyNameInput}
-                                    placeholder="e.g. Friday Night Crew"
+                                    placeholder="e.g. Sunday Crew"
+                                    placeholderTextColor={THEME.colors.textMuted}
                                     maxLength={32}
                                 />
 
-                                {/* Quick Contacts Picker */}
                                 <View style={styles.contactPickHeader}>
-                                    <Text style={styles.fieldLabel}>INVITE CONTACTS ({selectedContacts.length})</Text>
+                                    <Text style={styles.fieldLabel}>INVITE CREW ({selectedContacts.length})</Text>
                                     {contactsPermission !== 'granted' && (
                                         <TouchableOpacity onPress={loadPhoneContacts}>
                                             <Text style={styles.linkText}>Connect Contacts</Text>
@@ -803,29 +896,28 @@ export default function App() {
                                     </ScrollView>
                                 )}
 
-                                {/* Launch Buttons */}
                                 <View style={styles.sheetActions}>
                                     <TouchableOpacity
-                                        style={styles.whatsappBtn}
+                                        style={styles.primaryTableBtn}
                                         activeOpacity={0.85}
-                                        onPress={() => createAndLaunchLobby('whatsapp')}
+                                        onPress={() => createAndLaunchLobby('none')}
                                     >
-                                        <Text style={styles.whatsappBtnText}>💬 Create & Send to WhatsApp</Text>
+                                        <Text style={styles.primaryTableBtnText}>Play on Table →</Text>
                                     </TouchableOpacity>
                                     <View style={styles.secondaryActionRow}>
+                                        <TouchableOpacity
+                                            style={styles.whatsappBtn}
+                                            activeOpacity={0.85}
+                                            onPress={() => createAndLaunchLobby('whatsapp')}
+                                        >
+                                            <Text style={styles.whatsappBtnText}>Send to WhatsApp</Text>
+                                        </TouchableOpacity>
                                         <TouchableOpacity
                                             style={styles.shareBtn}
                                             activeOpacity={0.85}
                                             onPress={() => createAndLaunchLobby('share')}
                                         >
                                             <Text style={styles.shareBtnText}>Share Link</Text>
-                                        </TouchableOpacity>
-                                        <TouchableOpacity
-                                            style={styles.soloBtn}
-                                            activeOpacity={0.85}
-                                            onPress={() => createAndLaunchLobby('none')}
-                                        >
-                                            <Text style={styles.soloBtnText}>Open Lobby</Text>
                                         </TouchableOpacity>
                                     </View>
                                 </View>
@@ -839,84 +931,84 @@ export default function App() {
             <Modal visible={showNameModal} transparent animationType="fade">
                 <View style={styles.infoOverlay}>
                     <View style={styles.infoCard}>
-                        <Text style={styles.infoTitle}>👋 What name should friends see?</Text>
+                        <Text style={styles.infoTitle}>What name should your crew see?</Text>
                         <Text style={styles.infoBody}>
-                            Your name shows up on lobbies and turn alerts so your friends always know who they are playing with.
+                            Your name appears on your cards and turn alerts so friends always know whose move it is.
                         </Text>
                         <TextInput
-                            style={styles.nameInput}
+                            style={styles.paperInput}
                             value={nameDraft}
                             onChangeText={setNameDraft}
                             placeholder="e.g. Alex"
+                            placeholderTextColor={THEME.colors.textMuted}
                             maxLength={24}
                             autoFocus
                             returnKeyType="done"
                             onSubmitEditing={saveDisplayName}
                         />
-                        <TouchableOpacity
-                            style={styles.infoCloseBtn}
-                            onPress={saveDisplayName}
-                            activeOpacity={0.8}
-                        >
-                            <Text style={styles.infoCloseBtnText}>Save Name</Text>
+                        <TouchableOpacity style={styles.primaryTableBtn} onPress={saveDisplayName} activeOpacity={0.85}>
+                            <Text style={styles.primaryTableBtnText}>Save Name</Text>
                         </TouchableOpacity>
                     </View>
                 </View>
             </Modal>
 
-            {/* Full-Screen Experience WebView */}
+            {/* LAYER 3: Full-Screen Active Table (Game + Chat & Switch Card Drawers) */}
             <Modal visible={!!activeSession} animationType="slide">
-                <SafeAreaView style={styles.modalFullContainer}>
-                    <View style={styles.webviewHeader}>
-                        <View style={styles.webviewTitleWrap}>
-                            <Text style={styles.webviewTitle} numberOfLines={1}>
+                <SafeAreaView style={styles.tableModalContainer}>
+                    <View style={styles.tableHeader}>
+                        <TouchableOpacity
+                            style={styles.tableHeaderPill}
+                            onPress={() => {
+                                setActiveSession(null);
+                                setShowLobbyChat(false);
+                                setShowSwitchModal(false);
+                                fetchActiveSessions();
+                            }}
+                            activeOpacity={0.75}
+                        >
+                            <Text style={styles.tableHeaderPillText}>← Deck</Text>
+                        </TouchableOpacity>
+
+                        <View style={styles.tableTitleWrap}>
+                            <Text style={styles.tableTitle} numberOfLines={1}>
                                 {activeSession
                                     ? (activeSession.lobbyName
                                         ? `${activeSession.emoji} ${activeSession.lobbyName}`
                                         : `${activeSession.emoji} ${activeSession.name}`)
-                                    : 'CVOS Lobby'}
+                                    : 'Table'}
                             </Text>
                         </View>
-                        <View style={styles.webviewActions}>
+
+                        <View style={styles.tableActions}>
                             {activeSession && (
                                 <>
                                     <TouchableOpacity
-                                        style={styles.chatBtnWrap}
+                                        style={styles.tableHeaderPill}
                                         onPress={() => setShowLobbyChat(true)}
                                         activeOpacity={0.75}
                                     >
-                                        <Text style={styles.chatBtnText}>💬 Chat</Text>
+                                        <Text style={styles.tableHeaderPillText}>Chat</Text>
                                     </TouchableOpacity>
                                     <TouchableOpacity
-                                        style={styles.switchBtnWrap}
+                                        style={styles.tableHeaderPill}
                                         onPress={() => setShowSwitchModal(true)}
                                         activeOpacity={0.75}
                                     >
-                                        <Text style={styles.switchBtnText}>Switch</Text>
+                                        <Text style={styles.tableHeaderPillText}>Switch</Text>
                                     </TouchableOpacity>
                                     <TouchableOpacity
-                                        style={styles.inviteBtnWrap}
+                                        style={styles.tableInvitePill}
                                         onPress={() => shareInvite(activeSession.name, activeSession.emoji, activeSession.target, activeSession.roomId, activeSession.lobbyName, false)}
                                         activeOpacity={0.75}
                                     >
-                                        <Text style={styles.inviteBtnText}>Invite</Text>
+                                        <Text style={styles.tableInvitePillText}>Invite</Text>
                                     </TouchableOpacity>
                                 </>
                             )}
-                            <TouchableOpacity
-                                style={styles.doneBtnWrap}
-                                onPress={() => {
-                                    setActiveSession(null);
-                                    setShowLobbyChat(false);
-                                    setShowSwitchModal(false);
-                                    fetchActiveSessions();
-                                }}
-                                activeOpacity={0.75}
-                            >
-                                <Text style={styles.doneBtnText}>Close</Text>
-                            </TouchableOpacity>
                         </View>
                     </View>
+
                     {activeSession && (
                         <WebView
                             source={{ uri: activeSession.url }}
@@ -926,26 +1018,29 @@ export default function App() {
                         />
                     )}
 
-                    {/* Switch Activity Drawer (stay in same lobby room) */}
+                    {/* Switch Card Drawer (same roomId) */}
                     <Modal visible={showSwitchModal} transparent animationType="slide">
                         <View style={styles.sheetOverlay}>
                             <View style={styles.sheetCard}>
-                                <View style={styles.sheetHeader}>
-                                    <Text style={styles.sheetTitle}>Switch Activity (Same Lobby)</Text>
-                                    <TouchableOpacity onPress={() => setShowSwitchModal(false)}>
-                                        <Text style={styles.sheetClose}>✕</Text>
+                                <View style={styles.sheetHandle} />
+                                <View style={styles.switchHeader}>
+                                    <Text style={styles.sheetTitle}>Deal Different Card</Text>
+                                    <TouchableOpacity style={styles.sheetCloseBtn} onPress={() => setShowSwitchModal(false)}>
+                                        <Text style={styles.sheetCloseText}>✕</Text>
                                     </TouchableOpacity>
                                 </View>
-                                <ScrollView style={{ maxHeight: 340 }}>
-                                    <View style={styles.bentoGrid}>
+                                <ScrollView style={{ maxHeight: 360 }}>
+                                    <View style={styles.twoColGrid}>
                                         {STOCK_EXPERIENCES.map(exp => (
                                             <TouchableOpacity
                                                 key={exp.id}
-                                                style={styles.switchGridItem}
+                                                style={styles.switchCardItem}
                                                 onPress={() => switchLobbyActivity(exp)}
                                             >
-                                                <Text style={styles.switchEmoji}>{exp.emoji}</Text>
-                                                <Text style={styles.switchName} numberOfLines={1}>{exp.name}</Text>
+                                                <View style={[styles.switchArtMini, { backgroundColor: exp.tint }]}>
+                                                    <Text style={{ fontSize: 18 }}>{exp.emoji}</Text>
+                                                </View>
+                                                <Text style={styles.switchCardTitle} numberOfLines={1}>{exp.name}</Text>
                                             </TouchableOpacity>
                                         ))}
                                     </View>
@@ -954,19 +1049,20 @@ export default function App() {
                         </View>
                     </Modal>
 
-                    {/* Lobby Text Chat Drawer */}
+                    {/* Lobby Chat Drawer */}
                     <Modal visible={showLobbyChat} transparent animationType="slide">
                         <View style={styles.sheetOverlay}>
                             <View style={styles.chatSheetCard}>
-                                <View style={styles.sheetHeader}>
-                                    <Text style={styles.sheetTitle}>💬 Lobby Chat</Text>
-                                    <TouchableOpacity onPress={() => setShowLobbyChat(false)}>
-                                        <Text style={styles.sheetClose}>✕</Text>
+                                <View style={styles.sheetHandle} />
+                                <View style={styles.switchHeader}>
+                                    <Text style={styles.sheetTitle}>Table Chat</Text>
+                                    <TouchableOpacity style={styles.sheetCloseBtn} onPress={() => setShowLobbyChat(false)}>
+                                        <Text style={styles.sheetCloseText}>✕</Text>
                                     </TouchableOpacity>
                                 </View>
                                 <ScrollView style={styles.chatScroll} contentContainerStyle={{ paddingBottom: 10 }}>
                                     {lobbyMessages.length === 0 ? (
-                                        <Text style={styles.chatEmpty}>No messages yet — say hi or drop a quick reaction!</Text>
+                                        <Text style={styles.chatEmpty}>No messages yet — drop a note or quick reaction!</Text>
                                     ) : (
                                         lobbyMessages.map(m => (
                                             <View key={m.id} style={[styles.chatMsgRow, m.isSystem && styles.chatMsgSystem]}>
@@ -977,7 +1073,7 @@ export default function App() {
                                     )}
                                 </ScrollView>
                                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.quickReactRow}>
-                                    {['🔥', '😂', 'GG!', 'Rematch?', 'Wait for me!'].map(q => (
+                                    {['🔥', '😂', 'GG!', 'Rematch?', 'Your move!'].map(q => (
                                         <TouchableOpacity key={q} style={styles.quickReactChip} onPress={() => sendLobbyMessage(q)}>
                                             <Text style={styles.quickReactText}>{q}</Text>
                                         </TouchableOpacity>
@@ -988,7 +1084,8 @@ export default function App() {
                                         style={styles.chatInput}
                                         value={chatDraft}
                                         onChangeText={setChatDraft}
-                                        placeholder="Message the lobby..."
+                                        placeholder="Message the table..."
+                                        placeholderTextColor={THEME.colors.textMuted}
                                         returnKeyType="send"
                                         onSubmitEditing={() => sendLobbyMessage(null)}
                                     />
@@ -1007,327 +1104,385 @@ export default function App() {
 
 const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: THEME.colors.bgApp },
-    topBar: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: THEME.spacing.lg,
-        paddingTop: Platform.OS === 'android' ? 14 : 6,
-        paddingBottom: THEME.spacing.md,
-        borderBottomWidth: 1,
-        borderBottomColor: THEME.colors.borderSubtle,
+    mainWrap: { flex: 1 },
+
+    // Deck Screen (Home)
+    deckScreen: { flex: 1, justifyContent: 'space-between', paddingTop: Platform.OS === 'android' ? 18 : 8, paddingBottom: 8 },
+    editorialHeader: { paddingHorizontal: 24 },
+    headerTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+    eyebrowPill: {
+        alignSelf: 'flex-start',
         backgroundColor: THEME.colors.surfaceElevated,
+        borderWidth: 1,
+        borderColor: THEME.colors.borderSubtle,
+        paddingHorizontal: 12,
+        paddingVertical: 5,
+        borderRadius: THEME.radii.pill,
     },
-    brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-    brandLogoCircle: {
-        width: 34, height: 34, borderRadius: 12,
+    eyebrowText: { fontSize: 11, fontWeight: '800', letterSpacing: 0.8, color: THEME.colors.textPrimary },
+    dealNewPill: {
         backgroundColor: THEME.colors.brandPrimary,
-        alignItems: 'center', justifyContent: 'center',
+        paddingHorizontal: 13,
+        paddingVertical: 6,
+        borderRadius: THEME.radii.pill,
     },
-    brandLogoText: { color: '#FFFFFF', fontWeight: '900', fontSize: 18 },
-    brandTitle: { fontSize: 15, fontWeight: '800', color: THEME.colors.textPrimary, letterSpacing: -0.2 },
-    brandSubtitle: { fontSize: 11, color: THEME.colors.textSecondary, fontWeight: '500' },
-    profilePill: {
-        flexDirection: 'row', alignItems: 'center', gap: 6,
-        backgroundColor: '#ECFDF5', paddingHorizontal: 10, paddingVertical: 5,
-        borderRadius: THEME.radii.pill, borderWidth: 1, borderColor: '#A7F3D0',
+    dealNewPillText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
+    heroDisplayTitle: { fontSize: 40, fontWeight: '900', color: THEME.colors.textPrimary, letterSpacing: -1 },
+
+    // Peeking Avatars & Speech Bubbles
+    peekSection: { alignItems: 'center', marginTop: 6, zIndex: 5 },
+    speechRow: { flexDirection: 'row', gap: 10, marginBottom: 4, paddingHorizontal: 16 },
+    speechSlot: { minWidth: 56, alignItems: 'center' },
+    speechBubble: {
+        backgroundColor: THEME.colors.surfaceCard,
+        borderWidth: 1,
+        borderColor: THEME.colors.borderSubtle,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        borderRadius: THEME.radii.pill,
+        ...THEME.shadows.soft,
     },
-    statusLiveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: THEME.colors.success },
-    profilePillText: { fontSize: 12, fontWeight: '800', color: '#065F46' },
-
-    mainScroll: { flex: 1 },
-    mainScrollContent: { padding: THEME.spacing.lg, paddingBottom: 32 },
-
-    heroCard: {
-        backgroundColor: THEME.colors.brandPrimary,
-        borderRadius: THEME.radii.card,
-        padding: 16,
-        flexDirection: 'row',
+    speechBubbleHigh: { transform: [{ translateY: -6 }] },
+    speechText: { fontSize: 10, fontWeight: '700', color: THEME.colors.textPrimary },
+    avatarRow: { flexDirection: 'row', justifyContent: 'center' },
+    peekAvatar: {
+        width: 48,
+        height: 48,
+        borderRadius: 24,
+        borderWidth: 2.5,
+        borderColor: THEME.colors.surfaceCard,
         alignItems: 'center',
-        marginBottom: 18,
+        justifyContent: 'center',
+        marginHorizontal: -6,
+        ...THEME.shadows.soft,
+    },
+    peekAvatarText: { fontSize: 16, fontWeight: '900', color: THEME.colors.textPrimary },
+
+    // Fanned 3-Card Hand
+    fanStage: { flex: 1, alignItems: 'center', justifyContent: 'center', marginTop: -12, position: 'relative' },
+    playingCard: {
+        position: 'absolute',
+        width: 210,
+        height: 292,
+        backgroundColor: THEME.colors.surfaceCard,
+        borderRadius: THEME.radii.card,
+        borderWidth: 1,
+        borderColor: THEME.colors.borderSubtle,
         ...THEME.shadows.card,
     },
-    heroTextWrap: { flex: 1, paddingRight: 10 },
-    heroTitle: { fontSize: 16, fontWeight: '800', color: '#FFFFFF', marginBottom: 3 },
-    heroSub: { fontSize: 12, color: '#DBEAFE', lineHeight: 16 },
-    heroBtn: {
-        backgroundColor: '#FFFFFF', paddingHorizontal: 13, paddingVertical: 9,
+    playingCardInner: { flex: 1, padding: 12, justifyContent: 'space-between' },
+    cardLeft: { left: 14, transform: [{ rotate: '-8deg' }, { scale: 0.9 }], zIndex: 1 },
+    cardRight: { right: 14, transform: [{ rotate: '7deg' }, { scale: 0.9 }], zIndex: 1 },
+    cardCenter: { zIndex: 10 },
+    cardArtWindow: {
+        flex: 1,
+        borderRadius: 14,
+        padding: 12,
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 10,
+    },
+    cardBadgePill: {
+        alignSelf: 'flex-start',
+        backgroundColor: THEME.colors.surfaceCard,
+        borderWidth: 1,
+        borderColor: THEME.colors.borderSubtle,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
         borderRadius: THEME.radii.pill,
     },
-    heroBtnText: { color: THEME.colors.brandPrimary, fontSize: 12, fontWeight: '800' },
+    cardBadgeText: { fontSize: 10, fontWeight: '700', color: THEME.colors.textPrimary },
+    cardArtPlaceholderEmoji: { fontSize: 56 },
+    cardArtSub: { fontSize: 11, fontWeight: '700', color: THEME.colors.textSecondary },
+    cardTitle: { fontSize: 22, fontWeight: '900', color: THEME.colors.textPrimary, paddingHorizontal: 4, letterSpacing: -0.4 },
+    fanHint: { textAlign: 'center', fontSize: 11, fontWeight: '600', color: THEME.colors.textMuted, marginBottom: 4 },
 
-    sectionBlock: { marginBottom: 20 },
-    sectionHeading: {
-        fontSize: 11, fontWeight: '800', color: THEME.colors.textSecondary,
-        letterSpacing: 0.8, marginBottom: 10,
+    // Floating Pill Bottom Dock
+    floatingDockOuter: { paddingHorizontal: 22, paddingBottom: Platform.OS === 'ios' ? 12 : 16, paddingTop: 4 },
+    floatingDock: {
+        flexDirection: 'row',
+        backgroundColor: THEME.colors.dockBg,
+        borderRadius: 26,
+        padding: 6,
+        borderWidth: 1,
+        borderColor: THEME.colors.borderSubtle,
+        ...THEME.shadows.dock,
     },
-    sectionTitleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-    activeCountBadge: {
-        fontSize: 11, fontWeight: '700', color: THEME.colors.brandPrimary,
-        backgroundColor: '#EFF6FF', paddingHorizontal: 8, paddingVertical: 2, borderRadius: THEME.radii.pill,
-    },
+    dockItem: { flex: 1, alignItems: 'center', paddingVertical: 8, borderRadius: 20 },
+    dockItemActive: { backgroundColor: THEME.colors.dockActivePill },
+    dockIcon: { fontSize: 18, marginBottom: 2 },
+    dockIconMuted: { opacity: 0.55 },
+    dockLabel: { fontSize: 11, fontWeight: '700', color: THEME.colors.textSecondary },
+    dockLabelActive: { color: THEME.colors.textPrimary, fontWeight: '800' },
 
-    squadScroll: { gap: 10, paddingBottom: 4 },
-    squadChip: {
-        backgroundColor: '#FFFFFF', borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10,
-        borderWidth: 1, borderColor: THEME.colors.borderSubtle, ...THEME.shadows.soft,
-    },
-    squadChipTitle: { fontSize: 13, fontWeight: '700', color: THEME.colors.textPrimary },
-    squadChipSub: { fontSize: 11, color: THEME.colors.textSecondary, marginTop: 2 },
+    // Crew & Lounge Shared Headers
+    scrollTab: { flex: 1 },
+    scrollTabContent: { padding: 22, paddingBottom: 28 },
+    tabHeaderBlock: { marginBottom: 16 },
+    tabDisplayTitle: { fontSize: 34, fontWeight: '900', color: THEME.colors.textPrimary, letterSpacing: -0.8, marginTop: 8 },
+    sectionBlock: { marginBottom: 22 },
+    sectionLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 0.8, color: THEME.colors.textSecondary, marginBottom: 10 },
+    twoColGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
 
-    activeSessionCard: {
-        backgroundColor: THEME.colors.surfaceCard, padding: 14, borderRadius: THEME.radii.card,
-        borderWidth: 1, borderColor: THEME.colors.borderSubtle, flexDirection: 'row', alignItems: 'center',
-        ...THEME.shadows.card, marginBottom: 10,
+    // Crew Tab
+    availCard: {
+        backgroundColor: THEME.colors.surfaceCard,
+        borderRadius: 20,
+        paddingHorizontal: 16,
+        paddingVertical: 14,
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        borderWidth: 1,
+        borderColor: THEME.colors.borderSubtle,
+        marginBottom: 20,
+        ...THEME.shadows.soft,
     },
-    sessionIconBox: {
-        width: 44, height: 44, borderRadius: 14, backgroundColor: '#EFF6FF',
-        alignItems: 'center', justifyContent: 'center', marginRight: 12,
-        borderWidth: 1, borderColor: '#DBEAFE',
-    },
-    sessionEmoji: { fontSize: 22 },
-    sessionMeta: { flex: 1, marginRight: 6 },
-    sessionHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    sessionGameTitle: { fontSize: 14, fontWeight: '700', color: THEME.colors.textPrimary, flexShrink: 1 },
-    statusBadge: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 },
-    statusBadgeTurn: { backgroundColor: THEME.colors.successBg },
-    statusBadgeWait: { backgroundColor: THEME.colors.surfaceMuted },
-    statusBadgeText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.4 },
-    statusBadgeTextTurn: { color: THEME.colors.success },
-    statusBadgeTextWait: { color: THEME.colors.textSecondary },
-    sessionOpponent: { fontSize: 12, color: THEME.colors.textSecondary, marginTop: 3 },
-    sessionShareBtn: {
-        backgroundColor: '#EFF6FF', paddingHorizontal: 10, paddingVertical: 7,
-        borderRadius: THEME.radii.pill, marginRight: 6, borderWidth: 1, borderColor: '#BFDBFE',
-    },
-    sessionShareBtnText: { color: THEME.colors.brandPrimary, fontSize: 12, fontWeight: '700' },
-    resumeButton: {
-        backgroundColor: THEME.colors.brandPrimary, paddingHorizontal: 13, paddingVertical: 7,
-        borderRadius: THEME.radii.pill,
-    },
-    resumeButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+    availLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    availDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: THEME.colors.success },
+    availDotBusy: { backgroundColor: THEME.colors.warning },
+    availText: { fontSize: 13, fontWeight: '800', color: THEME.colors.textPrimary },
+    availTap: { fontSize: 12, fontWeight: '700', color: THEME.colors.textSecondary },
 
-    emptySessionCard: {
-        backgroundColor: THEME.colors.surfaceCard, padding: 18, borderRadius: THEME.radii.card,
-        borderWidth: 1, borderColor: THEME.colors.borderSubtle,
+    miniDeckCard: {
+        width: '48%',
+        backgroundColor: THEME.colors.surfaceCard,
+        borderRadius: 20,
+        padding: 14,
+        borderWidth: 1,
+        borderColor: THEME.colors.borderSubtle,
+        ...THEME.shadows.soft,
     },
-    emptySessionTitle: { fontSize: 14, fontWeight: '700', color: THEME.colors.textPrimary, marginBottom: 4 },
-    emptySessionSub: { fontSize: 12, color: THEME.colors.textSecondary, lineHeight: 17 },
+    miniDeckPillRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
+    miniDeckPill: {
+        fontSize: 10, fontWeight: '800', color: THEME.colors.textPrimary,
+        backgroundColor: THEME.colors.surfaceFrame, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999,
+    },
+    miniDeckStreak: { fontSize: 11, fontWeight: '800', color: '#D97706' },
+    miniDeckTitle: { fontSize: 15, fontWeight: '900', color: THEME.colors.textPrimary },
+    miniDeckSub: { fontSize: 11, fontWeight: '600', color: THEME.colors.textSecondary, marginTop: 2 },
 
-    // Bento Grid for Explore Tab
-    bentoGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-    bentoCard: {
-        width: '48%', backgroundColor: '#FFFFFF', borderRadius: 18, padding: 14,
-        borderWidth: 1, borderColor: THEME.colors.borderSubtle, ...THEME.shadows.soft,
-    },
-    bentoCardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-    bentoIconWrap: {
-        width: 40, height: 40, borderRadius: 12, backgroundColor: '#F1F5F9',
-        alignItems: 'center', justifyContent: 'center',
-    },
-    bentoEmoji: { fontSize: 20 },
-    hotBadge: { backgroundColor: '#FEF2F2', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 },
-    hotBadgeText: { fontSize: 9, fontWeight: '800', color: '#DC2626' },
-    bentoTitle: { fontSize: 14, fontWeight: '700', color: THEME.colors.textPrimary },
-    bentoSub: { fontSize: 11, color: THEME.colors.textSecondary, marginTop: 2 },
-
-    // Contacts Tab
     contactsPromptCard: {
-        backgroundColor: '#FFFFFF', borderRadius: 20, padding: 22, alignItems: 'center',
-        borderWidth: 1, borderColor: THEME.colors.borderSubtle, ...THEME.shadows.card,
+        backgroundColor: THEME.colors.surfaceCard,
+        borderRadius: 22,
+        padding: 22,
+        alignItems: 'center',
+        borderWidth: 1,
+        borderColor: THEME.colors.borderSubtle,
+        ...THEME.shadows.soft,
     },
-    contactsPromptEmoji: { fontSize: 36, marginBottom: 8 },
-    contactsPromptTitle: { fontSize: 16, fontWeight: '800', color: THEME.colors.textPrimary, marginBottom: 6 },
+    contactsPromptTitle: { fontSize: 16, fontWeight: '900', color: THEME.colors.textPrimary, marginBottom: 6 },
     contactsPromptSub: { fontSize: 13, color: THEME.colors.textSecondary, textAlign: 'center', lineHeight: 19, marginBottom: 16 },
-    contactsAllowBtn: {
-        backgroundColor: THEME.colors.brandPrimary, borderRadius: 14,
-        paddingHorizontal: 20, paddingVertical: 12,
-    },
-    contactsAllowBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+    darkPillBtn: { backgroundColor: THEME.colors.brandPrimary, borderRadius: THEME.radii.pill, paddingHorizontal: 20, paddingVertical: 12 },
+    darkPillBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
     searchInput: {
-        backgroundColor: '#FFFFFF', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10,
-        borderWidth: 1, borderColor: THEME.colors.borderSubtle, marginBottom: 12, fontSize: 14,
+        backgroundColor: THEME.colors.surfaceCard,
+        borderRadius: 16,
+        paddingHorizontal: 14,
+        paddingVertical: 11,
+        borderWidth: 1,
+        borderColor: THEME.colors.borderSubtle,
+        marginBottom: 12,
+        fontSize: 14,
         color: THEME.colors.textPrimary,
     },
     contactRow: {
-        flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF',
-        padding: 12, borderRadius: 16, marginBottom: 8,
-        borderWidth: 1, borderColor: THEME.colors.borderSubtle,
+        flexDirection: 'row', alignItems: 'center', backgroundColor: THEME.colors.surfaceCard,
+        padding: 12, borderRadius: 20, marginBottom: 10, borderWidth: 1, borderColor: THEME.colors.borderSubtle,
+        ...THEME.shadows.soft,
     },
     contactAvatar: {
-        width: 38, height: 38, borderRadius: 19, backgroundColor: '#EFF6FF',
+        width: 40, height: 40, borderRadius: 20, backgroundColor: THEME.colors.surfaceFrame,
         alignItems: 'center', justifyContent: 'center', marginRight: 12,
     },
-    contactAvatarText: { fontSize: 15, fontWeight: '800', color: THEME.colors.brandPrimary },
+    contactAvatarText: { fontSize: 15, fontWeight: '900', color: THEME.colors.textPrimary },
     contactMeta: { flex: 1 },
-    contactName: { fontSize: 14, fontWeight: '700', color: THEME.colors.textPrimary },
+    contactName: { fontSize: 14, fontWeight: '800', color: THEME.colors.textPrimary },
     contactPhone: { fontSize: 11, color: THEME.colors.textSecondary, marginTop: 1 },
-    challengeBtn: {
-        backgroundColor: '#EFF6FF', paddingHorizontal: 12, paddingVertical: 7,
-        borderRadius: THEME.radii.pill, borderWidth: 1, borderColor: '#BFDBFE',
+    dealRowBtn: {
+        backgroundColor: THEME.colors.brandPrimary, paddingHorizontal: 15, paddingVertical: 8, borderRadius: THEME.radii.pill,
     },
-    challengeBtnText: { fontSize: 12, fontWeight: '700', color: THEME.colors.brandPrimary },
-    emptyContactsText: { textAlign: 'center', color: THEME.colors.textSecondary, marginTop: 20, fontSize: 13 },
+    dealRowBtnText: { fontSize: 12, fontWeight: '800', color: '#FFFFFF' },
 
-    // Bottom Navigation
-    bottomNav: {
-        flexDirection: 'row', backgroundColor: '#FFFFFF',
-        borderTopWidth: 1, borderTopColor: THEME.colors.borderSubtle,
-        paddingTop: 8, paddingBottom: Platform.OS === 'ios' ? 20 : 10,
-        paddingHorizontal: 12,
+    // Lounge Tab (14 Cards)
+    loungeTab: { flex: 1, paddingTop: Platform.OS === 'android' ? 18 : 8, paddingHorizontal: 22 },
+    filterRow: { maxHeight: 42, marginBottom: 12 },
+    filterRowContent: { gap: 8, alignItems: 'center' },
+    filterPill: {
+        backgroundColor: THEME.colors.surfaceCard,
+        borderWidth: 1,
+        borderColor: THEME.colors.borderSubtle,
+        paddingHorizontal: 14,
+        paddingVertical: 7,
+        borderRadius: THEME.radii.pill,
     },
-    navItem: { flex: 1, alignItems: 'center', paddingVertical: 4, borderRadius: 12 },
-    navItemActive: { backgroundColor: '#EFF6FF' },
-    navIcon: { fontSize: 18, marginBottom: 2 },
-    navLabel: { fontSize: 11, fontWeight: '600', color: THEME.colors.textSecondary },
-    navLabelActive: { color: THEME.colors.brandPrimary, fontWeight: '800' },
+    filterPillActive: { backgroundColor: THEME.colors.brandPrimary, borderColor: THEME.colors.brandPrimary },
+    filterPillText: { fontSize: 12, fontWeight: '800', color: THEME.colors.textSecondary },
+    filterPillTextActive: { color: '#FFFFFF' },
+    loungeScroll: { flex: 1 },
+    loungeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingBottom: 24 },
+    loungeCard: {
+        width: '48%',
+        backgroundColor: THEME.colors.surfaceCard,
+        borderRadius: 22,
+        padding: 10,
+        borderWidth: 1,
+        borderColor: THEME.colors.borderSubtle,
+        ...THEME.shadows.soft,
+    },
+    loungeArtWindow: {
+        height: 112,
+        borderRadius: 14,
+        padding: 8,
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 8,
+    },
+    loungeCardPill: {
+        alignSelf: 'flex-start',
+        backgroundColor: THEME.colors.surfaceCard,
+        borderWidth: 1,
+        borderColor: THEME.colors.borderSubtle,
+        paddingHorizontal: 8,
+        paddingVertical: 3,
+        borderRadius: THEME.radii.pill,
+    },
+    loungeCardPillText: { fontSize: 9, fontWeight: '800', color: THEME.colors.textPrimary },
+    loungeCardEmoji: { fontSize: 36, marginBottom: 8 },
+    loungeCardTitle: { fontSize: 15, fontWeight: '900', color: THEME.colors.textPrimary, paddingHorizontal: 4, paddingBottom: 2 },
 
-    // Create Lobby Sheet
-    sheetOverlay: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.5)', justifyContent: 'flex-end' },
+    // Layer 2: Cream Card Sheet
+    sheetOverlay: { flex: 1, backgroundColor: 'rgba(26, 26, 26, 0.38)', justifyContent: 'flex-end' },
     sheetCard: {
-        backgroundColor: '#FFFFFF', borderTopLeftRadius: 26, borderTopRightRadius: 26,
-        padding: 20, paddingBottom: Platform.OS === 'ios' ? 34 : 22,
+        backgroundColor: THEME.colors.surfaceCard,
+        borderTopLeftRadius: 30,
+        borderTopRightRadius: 30,
+        padding: 20,
+        paddingBottom: Platform.OS === 'ios' ? 34 : 22,
+        borderTopWidth: 1,
+        borderColor: THEME.colors.borderSubtle,
     },
-    sheetHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-    sheetTitle: { fontSize: 18, fontWeight: '800', color: THEME.colors.textPrimary },
-    sheetClose: { fontSize: 18, color: THEME.colors.textSecondary, padding: 4 },
+    sheetHandle: { width: 40, height: 4, borderRadius: 2, backgroundColor: THEME.colors.borderProminent, alignSelf: 'center', marginBottom: 14 },
+    sheetHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
+    sheetThumb: { width: 54, height: 54, borderRadius: 16, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: THEME.colors.borderSubtle },
+    sheetThumbEmoji: { fontSize: 28 },
+    sheetHeaderMeta: { flex: 1 },
+    sheetPill: { fontSize: 10, fontWeight: '800', color: THEME.colors.textSecondary, textTransform: 'uppercase', letterSpacing: 0.6 },
+    sheetTitle: { fontSize: 20, fontWeight: '900', color: THEME.colors.textPrimary },
+    sheetCloseBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: THEME.colors.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
+    sheetCloseText: { fontSize: 15, fontWeight: '800', color: THEME.colors.textPrimary },
+
     expPickerRow: { marginBottom: 14 },
     expMiniChip: {
-        backgroundColor: '#F1F5F9', paddingHorizontal: 11, paddingVertical: 6,
-        borderRadius: 999, marginRight: 8,
+        backgroundColor: THEME.colors.surfaceMuted, paddingHorizontal: 12, paddingVertical: 7,
+        borderRadius: 999, marginRight: 8, borderWidth: 1, borderColor: THEME.colors.borderSubtle,
     },
-    expMiniChipActive: { backgroundColor: '#DBEAFE' },
+    expMiniChipActive: { backgroundColor: THEME.colors.brandPrimary, borderColor: THEME.colors.brandPrimary },
     expMiniText: { fontSize: 12, fontWeight: '700', color: THEME.colors.textPrimary },
+    expMiniTextActive: { color: '#FFFFFF' },
+
     fieldLabel: { fontSize: 10, fontWeight: '800', color: THEME.colors.textSecondary, letterSpacing: 0.7, marginBottom: 6 },
     modeRow: { flexDirection: 'row', gap: 8, marginBottom: 14 },
     modePill: {
-        flex: 1, backgroundColor: '#F1F5F9', paddingVertical: 8, borderRadius: 12, alignItems: 'center',
+        flex: 1, backgroundColor: THEME.colors.surfaceMuted, paddingVertical: 9, borderRadius: 14,
+        alignItems: 'center', borderWidth: 1, borderColor: THEME.colors.borderSubtle,
     },
-    modePillActive: { backgroundColor: THEME.colors.brandPrimary },
+    modePillActive: { backgroundColor: THEME.colors.brandPrimary, borderColor: THEME.colors.brandPrimary },
     modePillText: { fontSize: 12, fontWeight: '700', color: THEME.colors.textSecondary },
     modePillTextActive: { color: '#FFFFFF' },
+
+    paperInput: {
+        borderWidth: 1, borderColor: THEME.colors.borderSubtle, borderRadius: 14,
+        paddingHorizontal: 14, paddingVertical: 11, fontSize: 14,
+        color: THEME.colors.textPrimary, backgroundColor: THEME.colors.bgApp, marginBottom: 12,
+    },
     contactPickHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-    linkText: { fontSize: 12, fontWeight: '700', color: THEME.colors.brandPrimary },
+    linkText: { fontSize: 12, fontWeight: '800', color: THEME.colors.brandSecondary },
     contactChipsRow: { marginBottom: 14 },
     contactChip: {
-        backgroundColor: '#F1F5F9', paddingHorizontal: 12, paddingVertical: 7,
-        borderRadius: 999, marginRight: 8,
+        backgroundColor: THEME.colors.surfaceMuted, paddingHorizontal: 12, paddingVertical: 7,
+        borderRadius: 999, marginRight: 8, borderWidth: 1, borderColor: THEME.colors.borderSubtle,
     },
-    contactChipActive: { backgroundColor: '#DBEAFE' },
-    contactChipText: { fontSize: 12, fontWeight: '600', color: THEME.colors.textPrimary },
-    contactChipTextActive: { color: THEME.colors.brandPrimary, fontWeight: '700' },
-    sheetActions: { gap: 8, marginTop: 4 },
-    whatsappBtn: {
-        backgroundColor: '#16A34A', borderRadius: 14, paddingVertical: 13, alignItems: 'center',
-    },
-    whatsappBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
-    secondaryActionRow: { flexDirection: 'row', gap: 8 },
-    shareBtn: {
-        flex: 1, backgroundColor: '#EFF6FF', borderRadius: 14, paddingVertical: 12,
-        alignItems: 'center', borderWidth: 1, borderColor: '#BFDBFE',
-    },
-    shareBtnText: { color: THEME.colors.brandPrimary, fontSize: 13, fontWeight: '700' },
-    soloBtn: {
-        flex: 1, backgroundColor: '#0F172A', borderRadius: 14, paddingVertical: 12, alignItems: 'center',
-    },
-    soloBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+    contactChipActive: { backgroundColor: THEME.colors.brandPrimary, borderColor: THEME.colors.brandPrimary },
+    contactChipText: { fontSize: 12, fontWeight: '700', color: THEME.colors.textPrimary },
+    contactChipTextActive: { color: '#FFFFFF' },
 
-    // Modals & WebView
-    infoOverlay: {
-        flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.55)',
-        justifyContent: 'center', alignItems: 'center', padding: 24,
+    sheetActions: { gap: 10, marginTop: 4 },
+    primaryTableBtn: { backgroundColor: THEME.colors.brandPrimary, borderRadius: 16, paddingVertical: 14, alignItems: 'center' },
+    primaryTableBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+    secondaryActionRow: { flexDirection: 'row', gap: 10 },
+    whatsappBtn: { flex: 1, backgroundColor: THEME.colors.brandSecondary, borderRadius: 16, paddingVertical: 12, alignItems: 'center' },
+    whatsappBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+    shareBtn: {
+        flex: 1, backgroundColor: THEME.colors.surfaceFrame, borderRadius: 16, paddingVertical: 12,
+        alignItems: 'center', borderWidth: 1, borderColor: THEME.colors.borderProminent,
     },
+    shareBtnText: { color: THEME.colors.textPrimary, fontSize: 13, fontWeight: '800' },
+
+    // Display Name Modal
+    infoOverlay: { flex: 1, backgroundColor: 'rgba(26, 26, 26, 0.42)', justifyContent: 'center', alignItems: 'center', padding: 24 },
     infoCard: {
-        backgroundColor: '#FFFFFF', borderRadius: 24, padding: 22,
-        width: '100%', maxWidth: 380, borderWidth: 1, borderColor: THEME.colors.borderSubtle,
+        backgroundColor: THEME.colors.surfaceCard, borderRadius: 26, padding: 22, width: '100%',
+        maxWidth: 380, borderWidth: 1, borderColor: THEME.colors.borderSubtle,
     },
-    infoTitle: { fontSize: 17, fontWeight: '800', color: THEME.colors.textPrimary, marginBottom: 10 },
-    infoBody: { fontSize: 13, lineHeight: 19, color: THEME.colors.textSecondary, marginBottom: 10 },
-    infoCloseBtn: {
-        marginTop: 6, backgroundColor: THEME.colors.brandPrimary,
-        borderRadius: 14, paddingVertical: 11, alignItems: 'center',
+    infoTitle: { fontSize: 18, fontWeight: '900', color: THEME.colors.textPrimary, marginBottom: 8 },
+    infoBody: { fontSize: 13, lineHeight: 19, color: THEME.colors.textSecondary, marginBottom: 14 },
+
+    // Layer 3: Active Table View
+    tableModalContainer: { flex: 1, backgroundColor: THEME.colors.bgApp },
+    tableHeader: {
+        height: 54, backgroundColor: THEME.colors.bgApp, flexDirection: 'row',
+        alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14,
+        borderBottomWidth: 1, borderBottomColor: THEME.colors.borderSubtle, gap: 8,
     },
-    infoCloseBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
-    nameInput: {
-        borderWidth: 1.5, borderColor: THEME.colors.borderProminent, borderRadius: 14,
-        paddingHorizontal: 14, paddingVertical: 11, fontSize: 15,
-        color: THEME.colors.textPrimary, backgroundColor: '#F8FAFC', marginBottom: 12,
+    tableTitleWrap: { flex: 1, alignItems: 'center' },
+    tableTitle: { fontSize: 14, fontWeight: '900', color: THEME.colors.textPrimary },
+    tableActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    tableHeaderPill: {
+        paddingHorizontal: 11, paddingVertical: 6, backgroundColor: THEME.colors.surfaceCard,
+        borderRadius: THEME.radii.pill, borderWidth: 1, borderColor: THEME.colors.borderSubtle,
     },
-    modalFullContainer: { flex: 1, backgroundColor: '#0F172A' },
-    webviewHeader: {
-        height: 48, backgroundColor: '#1E293B', flexDirection: 'row',
-        justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16,
-        borderBottomWidth: 1, borderBottomColor: '#334155',
+    tableHeaderPillText: { fontSize: 12, fontWeight: '800', color: THEME.colors.textPrimary },
+    tableInvitePill: {
+        paddingHorizontal: 12, paddingVertical: 6, backgroundColor: THEME.colors.brandPrimary,
+        borderRadius: THEME.radii.pill,
     },
-    webviewTitleWrap: { flex: 1 },
-    webviewTitle: { fontSize: 14, fontWeight: '700', color: '#F8FAFC' },
-    webviewActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    inviteBtnWrap: {
-        paddingHorizontal: 12, paddingVertical: 5,
-        backgroundColor: THEME.colors.brandPrimary, borderRadius: THEME.radii.pill,
+    tableInvitePillText: { fontSize: 12, fontWeight: '800', color: '#FFFFFF' },
+
+    switchHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
+    switchCardItem: {
+        width: '48%', backgroundColor: THEME.colors.bgApp, borderRadius: 16, padding: 10,
+        flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: THEME.colors.borderSubtle,
     },
-    inviteBtnText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
-    doneBtnWrap: {
-        paddingHorizontal: 12, paddingVertical: 5,
-        backgroundColor: 'rgba(255,255,255,0.12)', borderRadius: THEME.radii.pill,
-    },
-    doneBtnText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
-    availabilityBar: {
-        backgroundColor: '#FFFFFF', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10,
-        flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-        borderWidth: 1, borderColor: THEME.colors.borderSubtle, marginBottom: 16,
-    },
-    availabilityLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    availDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: THEME.colors.success },
-    availDotBusy: { backgroundColor: '#F59E0B' },
-    availabilityText: { fontSize: 13, fontWeight: '700', color: THEME.colors.textPrimary },
-    availabilityTap: { fontSize: 11, fontWeight: '600', color: THEME.colors.brandPrimary },
-    squadTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-    streakBadge: { fontSize: 11, fontWeight: '800', color: '#EA580C', backgroundColor: '#FFF7ED', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999 },
-    chatBtnWrap: {
-        paddingHorizontal: 10, paddingVertical: 5,
-        backgroundColor: 'rgba(255,255,255,0.14)', borderRadius: THEME.radii.pill,
-    },
-    chatBtnText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
-    switchBtnWrap: {
-        paddingHorizontal: 10, paddingVertical: 5,
-        backgroundColor: 'rgba(255,255,255,0.14)', borderRadius: THEME.radii.pill,
-    },
-    switchBtnText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
-    switchGridItem: {
-        width: '48%', backgroundColor: '#F8FAFC', borderRadius: 14, padding: 12,
-        flexDirection: 'row', alignItems: 'center', gap: 8,
-        borderWidth: 1, borderColor: THEME.colors.borderSubtle,
-    },
-    switchEmoji: { fontSize: 18 },
-    switchName: { fontSize: 13, fontWeight: '700', color: THEME.colors.textPrimary, flex: 1 },
+    switchArtMini: { width: 38, height: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+    switchCardTitle: { fontSize: 13, fontWeight: '800', color: THEME.colors.textPrimary, flex: 1 },
+
     chatSheetCard: {
-        backgroundColor: '#FFFFFF', borderTopLeftRadius: 26, borderTopRightRadius: 26,
-        padding: 18, paddingBottom: Platform.OS === 'ios' ? 30 : 18, maxHeight: '75%',
+        backgroundColor: THEME.colors.surfaceCard, borderTopLeftRadius: 30, borderTopRightRadius: 30,
+        padding: 20, paddingBottom: Platform.OS === 'ios' ? 32 : 20, maxHeight: '75%',
+        borderTopWidth: 1, borderColor: THEME.colors.borderSubtle,
     },
     chatScroll: { maxHeight: 260, marginBottom: 10 },
     chatEmpty: { textAlign: 'center', color: THEME.colors.textSecondary, fontSize: 13, paddingVertical: 28 },
     chatMsgRow: {
-        backgroundColor: '#F1F5F9', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8,
+        backgroundColor: THEME.colors.surfaceMuted, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8,
         marginBottom: 8, alignSelf: 'flex-start', maxWidth: '88%',
     },
-    chatMsgSystem: { alignSelf: 'center', backgroundColor: '#EFF6FF' },
-    chatMsgSender: { fontSize: 11, fontWeight: '800', color: THEME.colors.brandPrimary, marginBottom: 2 },
+    chatMsgSystem: { alignSelf: 'center', backgroundColor: THEME.colors.surfaceFrame },
+    chatMsgSender: { fontSize: 11, fontWeight: '800', color: THEME.colors.brandSecondary, marginBottom: 2 },
     chatMsgText: { fontSize: 13, color: THEME.colors.textPrimary },
-    chatMsgSystemText: { fontSize: 12, color: '#1E40AF', fontWeight: '600' },
-    quickReactRow: { marginBottom: 10, maxHeight: 34 },
+    chatMsgSystemText: { fontSize: 12, color: THEME.colors.textSecondary, fontWeight: '700' },
+    quickReactRow: { marginBottom: 10, maxHeight: 36 },
     quickReactChip: {
-        backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: THEME.colors.borderSubtle,
+        backgroundColor: THEME.colors.bgApp, borderWidth: 1, borderColor: THEME.colors.borderSubtle,
         borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, marginRight: 8,
     },
     quickReactText: { fontSize: 12, fontWeight: '700', color: THEME.colors.textPrimary },
     chatInputRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
     chatInput: {
-        flex: 1, backgroundColor: '#F8FAFC', borderWidth: 1.5, borderColor: THEME.colors.borderSubtle,
-        borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, fontSize: 14, color: THEME.colors.textPrimary,
+        flex: 1, backgroundColor: THEME.colors.bgApp, borderWidth: 1, borderColor: THEME.colors.borderSubtle,
+        borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10, fontSize: 14, color: THEME.colors.textPrimary,
     },
-    chatSendBtn: {
-        backgroundColor: THEME.colors.brandPrimary, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 11,
-    },
+    chatSendBtn: { backgroundColor: THEME.colors.brandPrimary, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 11 },
     chatSendBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
 });
